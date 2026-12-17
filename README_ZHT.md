@@ -119,6 +119,6 @@ PixelTweaks 採用清楚的三層式模組化架構：
 
 ## 📚 相關專案與致謝
 
-- **靈感來源**：部分早期構想啟發自 [PixelXpert](https://github.com/siavash79/PixelXpert) 與 [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next)。
+- **靈感來源**：部分早期構想啟發自 [PixelXpert](https://github.com/siavash79/PixelXpert)。
 - **相關專案**：[DialerTweaks](https://github.com/hohojia886/DialerTweaks)
 - **感謝**：Android Team、@topjohnwu、@rovo89、LSPosed Team、Vector Team。
