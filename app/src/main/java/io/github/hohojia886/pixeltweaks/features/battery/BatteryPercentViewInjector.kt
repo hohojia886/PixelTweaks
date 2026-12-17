@@ -6,6 +6,10 @@ import android.content.res.Resources
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.SpannedString
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
@@ -29,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Injects and manages the custom right-side battery percentage [TextView] across StatusBar and Keyguard
  * on Android 17 CP3A/CP4A layouts.
  *
- * Clones the system Clock typeface/textSize, prevents duplicate injection across container relayouts,
+ * Clones the system Clock typeface/textSize, scales the trailing `%` symbol slightly smaller
+ * for balanced typography, prevents duplicate injection across container relayouts,
  * and coordinates atomic same-frame visibility transitions with Compose recomposition.
  *
  * @param logTag Logger subsystem tag.
@@ -50,8 +55,14 @@ internal class BatteryPercentViewInjector(
     private val featureName: String = "BatteryPercent",
 ) {
 
+    internal companion object {
+        /** Relative font scale applied strictly to the `%` symbol (~1 visual step smaller than digits). */
+        internal const val PERCENT_SYMBOL_RELATIVE_SIZE = 0.8f
+    }
+
     internal val trackedPercentTextViews = Collections.synchronizedList(mutableListOf<WeakReference<TextView>>())
     internal val pendingPercentVisibilitySync = AtomicBoolean(false)
+    @Volatile private var cachedFormattedPercent: Pair<String, CharSequence>? = null
 
     private var resIdsCached = false
     private var cachedSystemIconsContainerId = 0
@@ -223,7 +234,7 @@ internal class BatteryPercentViewInjector(
                     }
                 }
 
-                textView.text = percentTextProvider()
+                textView.text = formatPercentText(percentTextProvider())
                 textView.setTextColor(textColorProvider())
                 textView.visibility = if (isEnabledProvider()) View.VISIBLE else View.GONE
             }.onFailure { e ->
@@ -233,12 +244,42 @@ internal class BatteryPercentViewInjector(
     }
 
     /**
+     * Formats [rawText] so any `%` symbol renders one visual step smaller than the leading digits
+     * (`0.8x` relative size), while caching the immutable result for repeated assignments.
+     *
+     * @param rawText Plain percentage text such as `"85%"`.
+     * @return Formatted [CharSequence] with [RelativeSizeSpan] on `%`, or [rawText] if absent.
+     */
+    internal fun formatPercentText(rawText: String): CharSequence {
+        val cached = cachedFormattedPercent
+        if (cached != null && cached.first == rawText) {
+            return cached.second
+        }
+        val percentIndex = rawText.indexOf('%')
+        val formatted: CharSequence = if (percentIndex >= 0) {
+            val spannable = SpannableString(rawText)
+            spannable.setSpan(
+                RelativeSizeSpan(PERCENT_SYMBOL_RELATIVE_SIZE),
+                percentIndex,
+                percentIndex + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            SpannedString(spannable)
+        } else {
+            rawText
+        }
+        cachedFormattedPercent = rawText to formatted
+        return formatted
+    }
+
+    /**
      * Updates text content and color across all tracked percentage [TextView]s.
      *
      * @param text Formatted percentage string (e.g. `"85%"`).
      * @param color Effective ARGB text color.
      */
     fun updatePercentText(text: String, color: Int) {
+        val formattedText = formatPercentText(text)
         runOnMainThread {
             val syncPending = pendingPercentVisibilitySync.get()
             val targetVisibility = if (isEnabledProvider()) View.VISIBLE else View.GONE
@@ -247,7 +288,7 @@ internal class BatteryPercentViewInjector(
                 while (iterator.hasNext()) {
                     val tv = iterator.next().get()
                     if (tv != null) {
-                        tv.text = text
+                        tv.text = formattedText
                         tv.setTextColor(color)
                         if (!syncPending && tv.visibility != targetVisibility) {
                             tv.visibility = targetVisibility

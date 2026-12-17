@@ -193,4 +193,41 @@ class BatteryPercentHookTest {
         assertFalse(BatteryPercentHook.stateController.isPulsingForTest)
         io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
     }
+
+    @Test
+    fun testPercentSymbolScaledDownRelativeToDigits() {
+        val injector = BatteryPercentHook.viewInjector
+
+        val formatted85 = injector.formatPercentText("85%") as android.text.Spanned
+        kotlin.test.assertEquals("85%", formatted85.toString())
+        val spans85 = formatted85.getSpans(0, formatted85.length, android.text.style.RelativeSizeSpan::class.java)
+        kotlin.test.assertEquals(1, spans85.size)
+        kotlin.test.assertEquals(BatteryPercentViewInjector.PERCENT_SYMBOL_RELATIVE_SIZE, spans85[0].sizeChange)
+        kotlin.test.assertEquals(2, formatted85.getSpanStart(spans85[0]))
+        kotlin.test.assertEquals(3, formatted85.getSpanEnd(spans85[0]))
+
+        val formatted100 = injector.formatPercentText("100%") as android.text.Spanned
+        val spans100 = formatted100.getSpans(0, formatted100.length, android.text.style.RelativeSizeSpan::class.java)
+        kotlin.test.assertEquals(1, spans100.size)
+        kotlin.test.assertEquals(3, formatted100.getSpanStart(spans100[0]))
+        kotlin.test.assertEquals(4, formatted100.getSpanEnd(spans100[0]))
+
+        val emptyFormatted = injector.formatPercentText("")
+        assertFalse(emptyFormatted is android.text.Spanned)
+        val noPercentFormatted = injector.formatPercentText("85")
+        assertFalse(noPercentFormatted is android.text.Spanned)
+
+        val trackedTv = TextView(ApplicationProvider.getApplicationContext())
+        injector.trackedPercentTextViews.add(WeakReference(trackedTv))
+        injector.updatePercentText("72%", android.graphics.Color.WHITE)
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+
+        val appliedSpanned = trackedTv.text as android.text.Spanned
+        kotlin.test.assertEquals("72%", appliedSpanned.toString())
+        val tvSpans = appliedSpanned.getSpans(0, appliedSpanned.length, android.text.style.RelativeSizeSpan::class.java)
+        kotlin.test.assertEquals(1, tvSpans.size)
+        kotlin.test.assertEquals(0.8f, tvSpans[0].sizeChange)
+        kotlin.test.assertEquals(2, appliedSpanned.getSpanStart(tvSpans[0]))
+        kotlin.test.assertEquals(3, appliedSpanned.getSpanEnd(tvSpans[0]))
+    }
 }

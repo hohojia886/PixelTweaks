@@ -8,6 +8,8 @@
 - 🔧 **Build & Resource Hygiene**:
   - Disabled minification and resource shrinking on `debug` builds to eliminate the AGP `DEBUGGABLE_AND_MINIFIED_ENABLED` warning while keeping R8 optimization active on `release` builds, and removed the obsolete `res/raw/keep.xml` keep rule.
   - Added `FeatureHealthGuardTest` and expanded `ScreenshotHookTest` verifying circuit-breaker isolation, guarded DSL behavior, screenshot listener suppression, and screen-recording state normalization.
+- 🔋 **Status Bar Battery Percent Typography**:
+  - Scaled the trailing `%` symbol one visual step smaller (`0.8f` relative size via `RelativeSizeSpan`) in `BatteryPercentViewInjector` while keeping numeric digits matched to the status bar Clock size.
 
 ### v1.4.2
 - ⚡ **SystemUI Event Multiplexing, Zero-Allocation Graphics & LTPO Pacing**:

@@ -8,6 +8,8 @@
 - 🔧 **建置清理與測試擴充**：
   - 關閉 `debug` 建置的程式碼混淆與資源縮減以消除 AGP `DEBUGGABLE_AND_MINIFIED_ENABLED` 警告（`release` 維持 R8 最佳化），並移除過時的 `res/raw/keep.xml`。
   - 新增 `FeatureHealthGuardTest` 並擴充 `ScreenshotHookTest`，涵蓋熔斷臨界值、原例外透傳與截圖／錄影遮罩邏輯驗證。
+- 🔋 **狀態列電量百分比字體視覺調整**：
+  - 於 `BatteryPercentViewInjector` 使用 `RelativeSizeSpan` 將末尾 `%` 符號微調縮小一級（相對比例 `0.8f`），數字部分維持與狀態列時鐘相同大小。
 
 ### v1.4.2
 - ⚡ **SystemUI 廣播整合、零配置繪圖與 LTPO 節能更新**：
