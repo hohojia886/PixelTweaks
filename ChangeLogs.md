@@ -1,3 +1,14 @@
+### v1.4.3
+- 🛡️ **Runtime Hook Circuit Breaker (`FeatureHealthGuard`)**:
+  - Added lock-free per-feature circuit breakers (`FeatureCircuitHandle` and `FeatureHealthGuard`, default threshold 5 consecutive failures) with zero-allocation volatile fast-path checks and single-shot `[CircuitOpen]` diagnostics under `PXTK_Hook`.
+  - Added guarded hook DSL helpers (`HookProceed`, `hookBeforeGuarded`, `hookAfterGuarded`, `hookInterceptGuarded`) and wired every feature hook (`BatteryPercentHook`, `StockBatterySuppressor`, `BatteryPercentViewInjector`, `HideVpnIconHook`, `NetworkTrafficHook`, `ClearAllButtonHook`, `DoubleTapToSleepHook`, `QuickSettingsHook`, `EasyUnlockHook`, `PackageManagerHook`, and `ScreenshotHook`) plus `XposedEntry` feature dispatch so repeated hook faults isolate cleanly while native `chain.proceed()` exceptions propagate untouched outside module catch blocks.
+- 📸 **Android 14+ Screenshot & Android 15+ Screen Recording Detection Hiding**:
+  - Extended `ScreenshotHook` (`Screenshot-Server` & `Screenshot-App`) beyond `FLAG_SECURE` stripping to suppress screenshot detection deliveries (`ScreenCaptureCallbackHandler$ScreenCaptureObserver#onScreenCaptured` and `WMS`/`ATMS#notifyScreenshotListeners`) and mask screen recording visibility (`WindowManagerImpl#addScreenRecordingCallback` post-proceed masking, `ScreenRecordingCallbacks#notifyCallbacks`, `ScreenRecordingCallbackController#register` & `#dispatchCallbacks`, and `WMS#registerScreenRecordingCallback` fallback).
+  - Preserved framework callback registration execution in both `system_server` and apps (`chain.proceed()` runs before masking returned active visibility) so app unregistration stays crash-free and disabling Unrestricted Screenshots live restores native notifications without restarting apps.
+- 🔧 **Build & Resource Hygiene**:
+  - Disabled minification and resource shrinking on `debug` builds to eliminate the AGP `DEBUGGABLE_AND_MINIFIED_ENABLED` warning while keeping R8 optimization active on `release` builds, and removed the obsolete `res/raw/keep.xml` keep rule.
+  - Added `FeatureHealthGuardTest` and expanded `ScreenshotHookTest` verifying circuit-breaker isolation, guarded DSL behavior, screenshot listener suppression, and screen-recording state normalization.
+
 ### v1.4.2
 - ⚡ **SystemUI Event Multiplexing, Zero-Allocation Graphics & LTPO Pacing**:
   - **Shared SystemUI Broadcast Hub (`SystemUiEventHub`)**: Consolidated screen interactive, `USER_PRESENT`, battery/charging, and power-save broadcasts from separate per-feature receivers (`EnergyRingHook`, `BatteryStateController`, `DoubleTapToSleepHook`, and `NetworkTrafficHook`) into one deduplicated receiver.

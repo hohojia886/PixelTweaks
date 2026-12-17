@@ -1,3 +1,14 @@
+### v1.4.3
+- 🛡️ **執行期 Hook 熔斷保護機制（`FeatureHealthGuard`）**：
+  - 新增無鎖且熱路徑零配置的每功能獨立熔斷器（`FeatureCircuitHandle` 與 `FeatureHealthGuard`，預設連續失敗 5 次自動熔斷），於 `PXTK_Hook` 僅發送單次 `[CircuitOpen]` 紀錄。
+  - 新增受保護 Hook DSL（`HookProceed`、`hookBeforeGuarded`、`hookAfterGuarded`、`hookInterceptGuarded`）並全面接入所有功能 Hook 及 `XposedEntry` 派發流程，確保僅有模組自身異常會累計失敗並於熔斷後自動退回原始實作，同時讓系統 `chain.proceed()` 原生例外直接傳遞不受攔截。
+- 📸 **Android 14+ 截圖偵測與 Android 15+ 螢幕錄影偵測隱藏**：
+  - 擴展 `ScreenshotHook`（`Screenshot-Server` 與 `Screenshot-App`），在既有 `FLAG_SECURE` 解除之上新增隱藏截圖偵測分發（`ScreenCaptureCallbackHandler$ScreenCaptureObserver#onScreenCaptured` 與 `WMS`/`ATMS#notifyScreenshotListeners`）以及遮罩螢幕錄影狀態通知（`WindowManagerImpl#addScreenRecordingCallback` post-`proceed()` 遮罩、`ScreenRecordingCallbacks#notifyCallbacks`、`ScreenRecordingCallbackController#register` 與 `#dispatchCallbacks` 及 `WMS#registerScreenRecordingCallback` 備援）。
+  - 在 `system_server` 與 App 端皆保留原註冊執行（`chain.proceed()` 後僅覆寫回傳的可見狀態值），確保取消註冊不發生例外且使用者在執行期關閉「解除截圖限制」開關後能立即恢復原生錄影通知，無須重開 App。
+- 🔧 **建置清理與測試擴充**：
+  - 關閉 `debug` 建置的程式碼混淆與資源縮減以消除 AGP `DEBUGGABLE_AND_MINIFIED_ENABLED` 警告（`release` 維持 R8 最佳化），並移除過時的 `res/raw/keep.xml`。
+  - 新增 `FeatureHealthGuardTest` 並擴充 `ScreenshotHookTest`，涵蓋熔斷臨界值、原例外透傳與截圖／錄影遮罩邏輯驗證。
+
 ### v1.4.2
 - ⚡ **SystemUI 廣播整合、零配置繪圖與 LTPO 節能更新**：
   - **統一廣播匯流排（`SystemUiEventHub`）**：整合螢幕亮滅、`USER_PRESENT` 解鎖、電量／充電狀態與省電模式廣播，將 `EnergyRingHook`、`BatteryStateController`、`DoubleTapToSleepHook` 與 `NetworkTrafficHook` 合併為單一去重接收器。

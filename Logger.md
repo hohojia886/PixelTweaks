@@ -43,6 +43,7 @@ This document defines the official logging rules and standards for the PixelTwea
 | `Settings` | `ModuleSettings` RemotePrefs & DE Reconciliation | Core (`isMasterEnabled`) |
 | `Ipc` | Targeted Broadcast Dispatching & `XposedServiceHolder` | Core (`isMasterEnabled`) |
 | `BootReceiver` | System Boot & Direct Boot Self-Healing Sync | Core (`isMasterEnabled`) |
+| `SystemUiEventHub` | Shared SystemUI Screen, Battery & Power Broadcast Multiplexer | Core (`isMasterEnabled`) |
 | `Density` | System Density & Tablet Mode Calculations | Core (`isMasterEnabled`) |
 
 ---
@@ -57,6 +58,7 @@ When calling `Logger.x(TAG, "Status", "Message")`, use one of the following stan
 - `[Active]` / `[Running]` / `[Applied]` — Dynamic feature activation or hook interception.
 - `[Success]` — Successful operation completion or bypass execution.
 - `[Blocked]` — Unauthorized IPC attempt, disallowed write key, or missing safety guard.
+- `[CircuitOpen]` — Per-feature runtime circuit breaker tripped open after repeated hook or registration failures (always logged under `PXTK_Hook`).
 - `[Error]` / `[SectionA]` / `[SectionB]` / `[SectionC]` — Exception or failure context.
 - Subsystem-specific brackets (e.g., `[ComposeModifier]`, `[ShadeHeader]`, `[IconContainer]`, `[Controller]`) are permitted for fine-grained diagnostics within a feature hook.
 

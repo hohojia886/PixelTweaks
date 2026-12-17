@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**Version:** v1.4.2  
+**Version:** v1.4.3  
 **Target:** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 **Language:** **English** | [繁體中文 (Traditional Chinese)](README_ZHT.md)
@@ -28,7 +28,7 @@ A professional, high-performance Xposed module tailored specifically for Google 
   <em>(Click any image to view full size)</em>
 </p>
 
-## ✨ Features (v1.4.2)
+## ✨ Features (v1.4.3)
 
 ### 📶 Status Bar
 - **Status Bar Battery Percent**: Displays clean text battery percentage (e.g. `100%`) at the far-right of the status bar, suppressing stock Android 17 Compose status bar battery icons (`UnifiedBatteryKt`) while preserving the Quick Settings Shade Header battery and matching Clock typography, tint, feature-gated charging pulse, and cached SystemUI styling.
@@ -47,7 +47,7 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Double Tap Status Bar**: Double-tap status bar to sleep (with drag-slop & wake guards).
 
 ### 🛡️ System & Security
-- **Unrestricted Screenshots**: Bypasses `FLAG_SECURE` in apps (`SurfaceControl.Builder`) and `system_server` (`WindowManagerService` / short-circuited `WindowState#isSecureLocked`).
+- **Unrestricted Screenshots**: Bypasses `FLAG_SECURE`, Android 14+ screenshot detection delivery (`ScreenCaptureObserver#onScreenCaptured` / `notifyScreenshotListeners`), and Android 15+ screen-recording visibility callbacks (`WindowManagerImpl#addScreenRecordingCallback`, `ScreenRecordingCallbacks#notifyCallbacks`, and `ScreenRecordingCallbackController`) across apps (`SurfaceControl.Builder`) and `system_server` (`WindowManagerService` / short-circuited `WindowState#isSecureLocked`).
 - **Easy Unlock**: Automatically confirms PIN entry once learned PIN length matches (`isPin()` verified, DE storage backed with async IPC saves, and cross-process key/range protection), plus optional immediate post-boot bypass.
 - **Allow App Downgrade**: Install older APKs over newer versions without losing data (monotonic 3-minute auto-reset).
 - **Bypass Signature Verification**: Zero-overhead-idle, install-scoped signature verification bypass using monotonic 3-minute timeout tracking and session cleanup to switch cleanly between differently signed builds.
@@ -62,10 +62,10 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Per-App Language Selection**: Native Android 13+ language switcher supporting 18 Pixel market languages.
 - **System Build Number**: Displays current firmware `Build.DISPLAY`.
 
-## 🏗️ Architecture (v1.4.2)
+## 🏗️ Architecture (v1.4.3)
 
 PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.pixeltweaks`:
-- **`core/`**: Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), multi-anchor context runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + DE revision reconciliation), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), and shared Compose/View/Battery utilities (`core/ui/`).
+- **`core/`**: Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt)), multi-anchor context runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + DE revision reconciliation), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), and shared Compose/View/Battery utilities (`core/ui/`).
 - **`features/`**: Isolated `FeatureHook` implementations organized by domain (`battery/`, `statusbar/`, `launcher/`, `gestures/`, `quicksettings/`, `security/`).
 - **`app/`**: Companion UI & IPC host (`PixelTweaksApp`, singleton [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt), singleton [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt), Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt), [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt), MVVM+UDF `presentation/`, and Material 3 Compose `ui/`).
 
@@ -82,7 +82,7 @@ PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.
 - **Static Scope**: `android` (System Framework), `com.android.systemui`, and Pixel Launcher.
 
 ### Install
-1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.2-debug.apk` or `pixel-tweaks-v1.4.2-release.apk`.
+1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.3-debug.apk` or `pixel-tweaks-v1.4.3-release.apk`.
 2. Install the APK and enable PixelTweaks in your Xposed manager.
 3. Open **PixelTweaks** once to initialize DE settings and clear Android `STOPPED` state.
 4. Reboot your device.

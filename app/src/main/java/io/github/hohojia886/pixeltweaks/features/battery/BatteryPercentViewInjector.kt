@@ -17,8 +17,9 @@ import android.widget.TextView
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
-import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param isEnabledProvider Supplies whether status bar battery percentage display is enabled.
  * @param percentTextProvider Supplies the current formatted percentage string.
  * @param textColorProvider Supplies the current effective ARGB text color.
+ * @param featureName Stable feature name used to share a [FeatureHealthGuard] circuit handle.
  */
 internal class BatteryPercentViewInjector(
     private val logTag: String,
@@ -45,6 +47,7 @@ internal class BatteryPercentViewInjector(
     private val isEnabledProvider: () -> Boolean,
     private val percentTextProvider: () -> String,
     private val textColorProvider: () -> Int,
+    private val featureName: String = "BatteryPercent",
 ) {
 
     internal val trackedPercentTextViews = Collections.synchronizedList(mutableListOf<WeakReference<TextView>>())
@@ -67,6 +70,7 @@ internal class BatteryPercentViewInjector(
      * @param classLoader SystemUI [ClassLoader].
      */
     fun installHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(featureName)
         val candidateClasses = listOf(
             "com.android.systemui.statusbar.phone.PhoneStatusBarView",
             "com.android.systemui.statusbar.phone.PhoneStatusBarViewController",
@@ -81,7 +85,7 @@ internal class BatteryPercentViewInjector(
                 val targetMethods = listOf("onFinishInflate", "onViewAttached", "onViewCreated")
 
                 clazz.declaredMethods.filter { it.name in targetMethods }.forEach { method ->
-                    module.hookAfter(method) { chain, _ ->
+                    module.hookAfterGuarded(method, health) { chain, _ ->
                         when (val targetObj = chain.thisObject) {
                             is ViewGroup -> injectTextViewToFarRight(targetObj)
                             else -> runCatching {

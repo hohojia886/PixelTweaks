@@ -6,10 +6,13 @@ import android.net.wifi.WifiManager
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import java.lang.reflect.Field
 
 /**
@@ -46,32 +49,30 @@ object QuickSettingsHook : FeatureHook {
             val wifiRepoClass = ctx.classLoader.loadClass(
                 "com.android.systemui.statusbar.pipeline.wifi.data.repository.prod.WifiRepositoryImpl"
             )
+            val health = FeatureHealthGuard.handleFor(name)
             wifiRepoClass.declaredMethods.filter { it.name == "pauseWifi" }.forEach { method ->
-                ctx.module.hook(method).intercept { chain ->
+                ctx.module.hookInterceptGuarded(method, health) { chain ->
                     if (!isWifiFixEnabled) {
                         Logger.i(TAG, "Running", "WiFi Fix disabled -> proceeding with factory pauseWifi")
-                        return@intercept chain.proceed()
+                        return@hookInterceptGuarded HookProceed
                     }
 
-                    try {
-                        val instance = chain.thisObject
-                        val wifiManagerField = wifiManagerFieldCached ?: run {
-                            val field = findField(instance.javaClass, "mWifiManager")
-                                ?: findField(instance.javaClass, "wifiManager")
-                            wifiManagerFieldCached = field
-                            field
-                        }
-
-                        val wifiManager = wifiManagerField?.get(instance) as? WifiManager
-                        if (wifiManager != null) {
-                            Logger.i(TAG, "Success", "WiFi Fix active -> forcing setWifiEnabled(false)")
-                            wifiManager.setWifiEnabled(false)
-                            return@intercept null
-                        }
-                    } catch (e: Exception) {
-                        Logger.e(TAG, "Error", "WiFi force-off logic failed", e)
+                    val instance = chain.thisObject
+                    val wifiManagerField = wifiManagerFieldCached ?: run {
+                        val field = findField(instance.javaClass, "mWifiManager")
+                            ?: findField(instance.javaClass, "wifiManager")
+                        wifiManagerFieldCached = field
+                        field
                     }
-                    chain.proceed()
+
+                    val wifiManager = wifiManagerField?.get(instance) as? WifiManager
+                    if (wifiManager != null) {
+                        Logger.i(TAG, "Success", "WiFi Fix active -> forcing setWifiEnabled(false)")
+                        wifiManager.setWifiEnabled(false)
+                        null
+                    } else {
+                        HookProceed
+                    }
                 }
             }
         }.onFailure { e ->

@@ -17,12 +17,13 @@ import androidx.core.view.isVisible
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
-import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
@@ -55,6 +56,7 @@ object ClearAllButtonHook : FeatureHook {
      * @param ctx Active Launcher [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        val health = FeatureHealthGuard.handleFor(name)
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Init", "Initializing ClearAllButtonHook (enabled=$isEnabled)")
 
@@ -74,13 +76,13 @@ object ClearAllButtonHook : FeatureHook {
                 ?: findMethod(recentsViewClass, "dismissAllTasks"))?.apply { isAccessible = true }
 
             findMethod(recentsViewClass, "setVisibility", Int::class.java)?.let { method ->
-                ctx.module.hookAfter(method) { chain, _ ->
+                ctx.module.hookAfterGuarded(method, health) { chain, _ ->
                     updateButtonVisibility(chain.args[0] as Int)
                 }
             }
 
             findMethod(actionsViewClass, "onFinishInflate")?.let { method ->
-                ctx.module.hookAfter(method) { chain, _ ->
+                ctx.module.hookAfterGuarded(method, health) { chain, _ ->
                     val parent = chain.thisObject as FrameLayout
                     ProcessRuntime.notifyContextAvailable(parent.context)
                     injectButton(parent, recentsViewClass)

@@ -32,11 +32,14 @@ import io.github.hohojia886.pixeltweaks.core.ipc.BroadcastSender
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -175,6 +178,7 @@ object DoubleTapToSleepHook : FeatureHook {
             "com.android.keyguard.KeyguardAbsKeyInputViewController",
             "com.android.keyguard.KeyguardInputViewController",
         )
+        val health = FeatureHealthGuard.handleFor(name)
         var keyguardInputHooked = false
         for (className in keyguardInputCandidates) {
             runCatching {
@@ -182,7 +186,7 @@ object DoubleTapToSleepHook : FeatureHook {
                 ctrlClass.declaredMethods.find {
                     it.name == "onUserInput" && !Modifier.isAbstract(it.modifiers)
                 }?.let { m ->
-                    module.hookBefore(m) { _ ->
+                    module.hookBeforeGuarded(m, health) { _ ->
                         lastUnlockInteractionTime = SystemClock.uptimeMillis()
                     }
                     keyguardInputHooked = true
@@ -209,7 +213,7 @@ object DoubleTapToSleepHook : FeatureHook {
             managerClass.declaredMethods.filter {
                 it.name == "showPrimaryBouncer" && !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hookBefore(m) { chain ->
+                module.hookBeforeGuarded(m, health) { chain ->
                     chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
                     isBouncerShowing = true
                 }
@@ -217,7 +221,7 @@ object DoubleTapToSleepHook : FeatureHook {
             managerClass.declaredMethods.filter {
                 (it.name == "reset" || it.name == "hideBouncer") && !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hookBefore(m) { chain ->
+                module.hookBeforeGuarded(m, health) { chain ->
                     chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
                     isBouncerShowing = false
                 }
@@ -234,15 +238,15 @@ object DoubleTapToSleepHook : FeatureHook {
             val sbClass = classLoader.loadClass("com.android.systemui.statusbar.phone.PhoneStatusBarView")
             val touchMethod = resolveStatusBarTouchMethod(sbClass)
             if (touchMethod != null) {
-                module.hook(touchMethod).intercept { chain ->
+                module.hookInterceptGuarded(touchMethod, health) { chain ->
                     if (isDtStatusbarEnabled) {
                         val event = chain.args.firstOrNull { it is MotionEvent } as? MotionEvent
                         val view = chain.thisObject as? View
                         if (event != null && view != null && processTouch(event, view, false)) {
-                            return@intercept true
+                            return@hookInterceptGuarded true
                         }
                     }
-                    chain.proceed()
+                    HookProceed
                 }
                 Logger.i(TAG, "Applied", "Hooked PhoneStatusBarView#${touchMethod.name} for Status Bar DT2S")
             } else {
@@ -264,7 +268,7 @@ object DoubleTapToSleepHook : FeatureHook {
             val isDozingMethod = stateControllerClass.getMethod("isDozing")
 
             pulsingClass.declaredMethods.find { it.name == "onDoubleTapEvent" && it.parameterTypes.isEmpty() }?.let { m ->
-                module.hook(m).intercept { chain ->
+                module.hookInterceptGuarded(m, health) { chain ->
                     if (isDtLockscreenEnabled) {
                         val listener = chain.thisObject
                         val controller = controllerField.get(listener)
@@ -280,10 +284,10 @@ object DoubleTapToSleepHook : FeatureHook {
                         if (isInteractive && !isDozing && !bouncerActive && !isUserTyping && !isRecentlyWoken) {
                             Logger.i(TAG, "Success", "DT2S triggered on Lockscreen")
                             triggerSleep(ctx)
-                            return@intercept true
+                            return@hookInterceptGuarded true
                         }
                     }
-                    chain.proceed()
+                    HookProceed
                 }
             }
         }.onFailure { e ->
@@ -309,18 +313,19 @@ object DoubleTapToSleepHook : FeatureHook {
     }
 
     private fun applyLauncherHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         runCatching {
             val wsClass = classLoader.loadClass("com.android.launcher3.Workspace")
             wsClass.declaredMethods.find { it.name == "onInterceptTouchEvent" }?.let { m ->
-                module.hook(m).intercept { chain ->
+                module.hookInterceptGuarded(m, health) { chain ->
                     if (isDtLauncherEnabled) {
                         val ev = chain.args.getOrNull(0) as? MotionEvent
                         val view = chain.thisObject as? View
                         if (ev != null && view != null && processTouch(ev, view, true)) {
-                            return@intercept true
+                            return@hookInterceptGuarded true
                         }
                     }
-                    chain.proceed()
+                    HookProceed
                 }
             }
         }.onFailure { e ->

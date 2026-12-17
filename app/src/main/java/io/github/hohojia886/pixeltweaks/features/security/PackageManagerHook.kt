@@ -7,12 +7,15 @@ import android.os.SystemClock
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
-import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
@@ -258,6 +261,34 @@ object PackageManagerHook : FeatureHook {
         return isBypassActiveForInstall && inInstallFlow
     }
 
+    internal fun enterInstallVerification(): Int {
+        val prevDepth = installVerificationDepth.get() ?: 0
+        installVerificationDepth.set(prevDepth + 1)
+        return prevDepth
+    }
+
+    internal fun exitInstallVerification(prevDepth: Int) {
+        if (prevDepth <= 0) {
+            installVerificationDepth.remove()
+        } else {
+            installVerificationDepth.set(prevDepth)
+        }
+    }
+
+    internal fun enterInstallSuspension(): Int {
+        val prevDepth = installSuspensionDepth.get() ?: 0
+        installSuspensionDepth.set(prevDepth + 1)
+        return prevDepth
+    }
+
+    internal fun exitInstallSuspension(prevDepth: Int) {
+        if (prevDepth <= 0) {
+            installSuspensionDepth.remove()
+        } else {
+            installSuspensionDepth.set(prevDepth)
+        }
+    }
+
     /**
      * Scopes an execution block within the install verification boundary using thread-local depth tracking.
      *
@@ -265,16 +296,11 @@ object PackageManagerHook : FeatureHook {
      * @return Result returned by [block].
      */
     internal inline fun <T> withInstallVerification(block: () -> T): T {
-        val prevDepth = installVerificationDepth.get() ?: 0
-        installVerificationDepth.set(prevDepth + 1)
+        val prevDepth = enterInstallVerification()
         return try {
             block()
         } finally {
-            if (prevDepth <= 0) {
-                installVerificationDepth.remove()
-            } else {
-                installVerificationDepth.set(prevDepth)
-            }
+            exitInstallVerification(prevDepth)
         }
     }
 
@@ -285,20 +311,16 @@ object PackageManagerHook : FeatureHook {
      * @return Result returned by [block].
      */
     internal inline fun <T> withoutInstallVerification(block: () -> T): T {
-        val prevDepth = installSuspensionDepth.get() ?: 0
-        installSuspensionDepth.set(prevDepth + 1)
+        val prevDepth = enterInstallSuspension()
         return try {
             block()
         } finally {
-            if (prevDepth <= 0) {
-                installSuspensionDepth.remove()
-            } else {
-                installSuspensionDepth.set(prevDepth)
-            }
+            exitInstallSuspension(prevDepth)
         }
     }
 
     private fun applyHijacks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         val realClassLoader = runCatching {
             val smClass = classLoader.loadClass("android.os.ServiceManager")
             val getService = smClass.getDeclaredMethod("getService", String::class.java)
@@ -313,28 +335,41 @@ object PackageManagerHook : FeatureHook {
 
             piClass.declaredMethods.filter { it.name == "createSession" && !Modifier.isAbstract(it.modifiers) }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    if (isDowngradeActiveNow()) {
-                        val params = chain.args.getOrNull(0)
-                        if (params != null) {
-                            runCatching {
+                    if (!health.isTripped && isDowngradeActiveNow()) {
+                        try {
+                            val params = chain.args.getOrNull(0)
+                            if (params != null) {
                                 val f = cachedInstallFlagsField ?: params.javaClass.getDeclaredField("installFlags").apply {
                                     isAccessible = true
                                     cachedInstallFlagsField = this
                                 }
                                 f.setInt(params, f.getInt(params) or 0x00000082)
                                 Logger.i(TAG, "Active", "Injected Downgrade flags (0x82)")
-                            }.onFailure { e ->
-                                Logger.e(TAG, "Error", "Failed to inject installFlags", e)
                             }
+                            health.recordSuccess()
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#pre")
                         }
                     }
 
                     val result = chain.proceed()
-                    lastInstallSessionTime = SystemClock.elapsedRealtime()
-                    val sessionId = result as? Int ?: -1
-                    if (sessionId > 0 && isFeatureActiveMonotonic(isSignatureBypassEnabled, signatureTimestamp, signatureElapsedAnchorMs)) {
-                        activeInstallSessions[sessionId] = SystemClock.elapsedRealtime()
-                        Logger.i(TAG, "Session", "Tracked active install session ID: $sessionId")
+
+                    if (!health.isTripped) {
+                        try {
+                            lastInstallSessionTime = SystemClock.elapsedRealtime()
+                            val sessionId = result as? Int ?: -1
+                            if (sessionId > 0 && isFeatureActiveMonotonic(isSignatureBypassEnabled, signatureTimestamp, signatureElapsedAnchorMs)) {
+                                activeInstallSessions[sessionId] = SystemClock.elapsedRealtime()
+                                Logger.i(TAG, "Session", "Tracked active install session ID: $sessionId")
+                            }
+                            health.recordSuccess()
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#post")
+                        }
                     }
                     result
                 }
@@ -344,7 +379,7 @@ object PackageManagerHook : FeatureHook {
                 (it.name == "abandonSession" || it.name == "cleanupSession" || it.name == "destroySession") &&
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hookBefore(m) { chain ->
+                module.hookBeforeGuarded(m, health) { chain ->
                     val sessionId = chain.args.getOrNull(0) as? Int ?: -1
                     if (sessionId > 0 && activeInstallSessions.remove(sessionId) != null) {
                         Logger.i(TAG, "Session", "Removed install session ID: $sessionId")
@@ -365,8 +400,8 @@ object PackageManagerHook : FeatureHook {
                 (it.name == "dispatchSessionFinished" || it.name == "destroy") &&
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hookAfter(m) { chain, _ ->
-                    val session = chain.thisObject ?: return@hookAfter
+                module.hookAfterGuarded(m, health) { chain, _ ->
+                    val session = chain.thisObject ?: return@hookAfterGuarded
                     val sessionId = runCatching {
                         val field = session.javaClass.getDeclaredField("sessionId").apply { isAccessible = true }
                         field.getInt(session)
@@ -397,16 +432,18 @@ object PackageManagerHook : FeatureHook {
                     clazz.declaredMethods.filter {
                         it.name == "checkDowngrade" || it.name == "isDowngradePermitted"
                     }.forEach { m ->
-                        module.hook(m).intercept { chain ->
+                        module.hookInterceptGuarded(m, health) {
                             if (isDowngradeActiveNow()) {
                                 lastInstallSessionTime = SystemClock.elapsedRealtime()
                                 Logger.i(TAG, "Active", "Bypassing $className#${m.name}")
                                 if (m.returnType == Boolean::class.javaPrimitiveType || m.returnType == Boolean::class.java) {
-                                    return@intercept true
+                                    true
+                                } else {
+                                    null
                                 }
-                                return@intercept null
+                            } else {
+                                HookProceed
                             }
-                            chain.proceed()
                         }
                     }
                 }.onFailure { e ->
@@ -451,8 +488,30 @@ object PackageManagerHook : FeatureHook {
                     it.name in methodNames && !Modifier.isAbstract(it.modifiers)
                 }.forEach { m ->
                     module.hook(m).intercept { chain ->
-                        withInstallVerification {
+                        if (health.isTripped) return@intercept chain.proceed()
+                        var prevDepth = -1
+                        val entered = try {
+                            prevDepth = enterInstallVerification()
+                            true
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#enter")
+                            false
+                        }
+                        try {
                             chain.proceed()
+                        } finally {
+                            if (entered) {
+                                try {
+                                    exitInstallVerification(prevDepth)
+                                    health.recordSuccess()
+                                } catch (e: VirtualMachineError) {
+                                    throw e
+                                } catch (t: Throwable) {
+                                    health.recordFailure(t, "${m.name}#exit")
+                                }
+                            }
                         }
                     }
                     installEntryHookCount++
@@ -479,8 +538,30 @@ object PackageManagerHook : FeatureHook {
                     it.name in methodNames && !Modifier.isAbstract(it.modifiers)
                 }.forEach { m ->
                     module.hook(m).intercept { chain ->
-                        withoutInstallVerification {
+                        if (health.isTripped) return@intercept chain.proceed()
+                        var prevDepth = -1
+                        val entered = try {
+                            prevDepth = enterInstallSuspension()
+                            true
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#enterSuspend")
+                            false
+                        }
+                        try {
                             chain.proceed()
+                        } finally {
+                            if (entered) {
+                                try {
+                                    exitInstallSuspension(prevDepth)
+                                    health.recordSuccess()
+                                } catch (e: VirtualMachineError) {
+                                    throw e
+                                } catch (t: Throwable) {
+                                    health.recordFailure(t, "${m.name}#exitSuspend")
+                                }
+                            }
                         }
                     }
                     installSuspendHookCount++
@@ -511,10 +592,10 @@ object PackageManagerHook : FeatureHook {
             clazz.declaredMethods.filter {
                 it.name == "checkSignatures" && !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hook(m).intercept { chain ->
+                module.hookInterceptGuarded(m, health) {
                     // Short-circuit before clock/Map/ThreadLocal evaluation on normal non-bypass queries.
                     if (!isSignatureBypassEnabled || !isInInstallVerification()) {
-                        return@intercept chain.proceed()
+                        return@hookInterceptGuarded HookProceed
                     }
                     val isActive = shouldBypassSignature(isSignatureBypassActiveForInstall(), true)
 
@@ -523,10 +604,7 @@ object PackageManagerHook : FeatureHook {
                         Logger.i(TAG, "Active", "Signature Bypass state changed to: ${if (isActive) "ACTIVE" else "INACTIVE"}")
                     }
 
-                    if (isActive) {
-                        return@intercept 0
-                    }
-                    chain.proceed()
+                    if (isActive) 0 else HookProceed
                 }
             }
         }.onFailure { e ->
@@ -544,15 +622,15 @@ object PackageManagerHook : FeatureHook {
                     it.returnType == Int::class.javaPrimitiveType &&
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hook(m).intercept { chain ->
+                module.hookInterceptGuarded(m, health) {
                     if (!isSignatureBypassEnabled || !isInInstallVerification()) {
-                        return@intercept chain.proceed()
+                        return@hookInterceptGuarded HookProceed
                     }
                     if (shouldBypassSignature(isSignatureBypassActiveForInstall(), true)) {
                         Logger.i(TAG, "Active", "Bypassed PackageManagerServiceUtils#compareSignatures")
                         0
                     } else {
-                        chain.proceed()
+                        HookProceed
                     }
                 }
             }
@@ -579,15 +657,15 @@ object PackageManagerHook : FeatureHook {
                     (it.returnType == Boolean::class.javaPrimitiveType || it.returnType == Boolean::class.java) &&
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
-                module.hook(m).intercept { chain ->
+                module.hookInterceptGuarded(m, health) {
                     if (!isSignatureBypassEnabled || !isInInstallVerification()) {
-                        return@intercept chain.proceed()
+                        return@hookInterceptGuarded HookProceed
                     }
                     if (shouldBypassSignature(isSignatureBypassActiveForInstall(), true)) {
                         Logger.d(TAG, "Active", "Bypassed SigningDetails#${m.name}")
                         true
                     } else {
-                        chain.proceed()
+                        HookProceed
                     }
                 }
             }

@@ -48,6 +48,7 @@ object BatteryPercentHook : FeatureHook {
         composeBridge = composeBridge,
         isEnabledProvider = { isEnabled },
         onComposeFrameSync = { viewInjector.flushPendingVisibility() },
+        featureName = name,
     )
 
     internal val viewInjector: BatteryPercentViewInjector = BatteryPercentViewInjector(
@@ -57,6 +58,7 @@ object BatteryPercentHook : FeatureHook {
         isEnabledProvider = { isEnabled },
         percentTextProvider = { stateController.currentPercentText },
         textColorProvider = { stateController.getEffectiveTextColor() },
+        featureName = name,
     )
 
     /**

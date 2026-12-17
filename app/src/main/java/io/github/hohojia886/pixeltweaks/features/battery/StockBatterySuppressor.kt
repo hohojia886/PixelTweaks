@@ -6,8 +6,12 @@ import android.os.Handler
 import android.view.View
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.ui.ComposeRecompositionBridge
-import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureCircuitHandle
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -26,6 +30,7 @@ import java.util.WeakHashMap
  * @param composeBridge Reflective Compose recomposition bridge for reactive updates.
  * @param isEnabledProvider Supplies whether status bar battery percentage replacement is enabled.
  * @param onComposeFrameSync Callback invoked inside Compose's `UnifiedBattery` pass for atomic View sync.
+ * @param featureName Stable feature name used to share a [FeatureHealthGuard] circuit handle.
  */
 internal class StockBatterySuppressor(
     private val logTag: String,
@@ -33,7 +38,11 @@ internal class StockBatterySuppressor(
     private val composeBridge: ComposeRecompositionBridge,
     private val isEnabledProvider: () -> Boolean,
     private val onComposeFrameSync: () -> Unit,
+    private val featureName: String = "BatteryPercent",
 ) {
+
+    private val health: FeatureCircuitHandle
+        get() = FeatureHealthGuard.handleFor(featureName)
 
     private val stockBatteryViews = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     private val trackedBindableBatteryViews = Collections.synchronizedList(mutableListOf<WeakReference<View>>())
@@ -54,6 +63,20 @@ internal class StockBatterySuppressor(
         applyComposeUnifiedBatteryModifierHooks(module, classLoader)
     }
 
+    internal fun enterShadeHeaderScope(): Int {
+        val prev = shadeHeaderCompositionDepth.get() ?: 0
+        shadeHeaderCompositionDepth.set(prev + 1)
+        return prev
+    }
+
+    internal fun exitShadeHeaderScope(prev: Int) {
+        if (prev <= 0) {
+            shadeHeaderCompositionDepth.remove()
+        } else {
+            shadeHeaderCompositionDepth.set(prev)
+        }
+    }
+
     /**
      * Executes [block] inside a Quick Settings Shade Header composition scope so stock battery rendering
      * is preserved when the notification shade or Quick Tiles panel is pulled down.
@@ -62,16 +85,11 @@ internal class StockBatterySuppressor(
      * @return Result returned by [block].
      */
     internal inline fun <T> withShadeHeaderScope(block: () -> T): T {
-        val prev = shadeHeaderCompositionDepth.get() ?: 0
-        shadeHeaderCompositionDepth.set(prev + 1)
+        val prev = enterShadeHeaderScope()
         return try {
             block()
         } finally {
-            if (prev <= 0) {
-                shadeHeaderCompositionDepth.remove()
-            } else {
-                shadeHeaderCompositionDepth.set(prev)
-            }
+            exitShadeHeaderScope(prev)
         }
     }
 
@@ -182,26 +200,20 @@ internal class StockBatterySuppressor(
                     val mName = method.name
                     val isBool = method.returnType == Boolean::class.javaPrimitiveType || method.returnType == java.lang.Boolean.TYPE
                     if ((mName == "getVisible" || mName == "isVisible" || mName == "isBatteryVisible" || mName == "isBatteryIconVisible") && isBool) {
-                        module.hook(method).intercept { chain ->
+                        module.hookInterceptGuarded(method, health) { chain ->
                             if (shouldBypassForShadeHeader(chain.thisObject)) {
-                                return@intercept chain.proceed()
+                                return@hookInterceptGuarded HookProceed
                             }
                             composeBridge.observe(emptyList())
-                            if (isEnabledProvider()) {
-                                return@intercept false
-                            }
-                            chain.proceed()
+                            if (isEnabledProvider()) false else HookProceed
                         }
                     } else if (mName == "getIcon" || mName == "getBatteryIcon") {
-                        module.hook(method).intercept { chain ->
+                        module.hookInterceptGuarded(method, health) { chain ->
                             if (shouldBypassForShadeHeader(chain.thisObject)) {
-                                return@intercept chain.proceed()
+                                return@hookInterceptGuarded HookProceed
                             }
                             composeBridge.observe(emptyList())
-                            if (isEnabledProvider()) {
-                                return@intercept null
-                            }
-                            chain.proceed()
+                            if (isEnabledProvider()) null else HookProceed
                         }
                     }
                 }
@@ -231,28 +243,24 @@ internal class StockBatterySuppressor(
                 val clazz = classLoader.loadClass(className)
 
                 clazz.declaredMethods.filter { it.name == "initView" }.forEach { method ->
-                    module.hookAfter(method) { chain, _ ->
-                        runCatching {
-                            val view = chain.thisObject as? View ?: return@runCatching
-                            val slot = chain.args.getOrNull(0)?.toString() ?: ""
-                            if (slot == "battery" || slot == "status_bar_battery") {
-                                markAsStockBatteryView(view)
-                                synchronized(trackedBindableBatteryViews) {
-                                    if (trackedBindableBatteryViews.none { it.get() == view }) {
-                                        trackedBindableBatteryViews.add(WeakReference(view))
-                                    }
+                    module.hookAfterGuarded(method, health) { chain, _ ->
+                        val view = chain.thisObject as? View ?: return@hookAfterGuarded
+                        val slot = chain.args.getOrNull(0)?.toString() ?: ""
+                        if (slot == "battery" || slot == "status_bar_battery") {
+                            markAsStockBatteryView(view)
+                            synchronized(trackedBindableBatteryViews) {
+                                if (trackedBindableBatteryViews.none { it.get() == view }) {
+                                    trackedBindableBatteryViews.add(WeakReference(view))
                                 }
-                                applyVisibilityToBindableBatteryView(view)
                             }
-                        }.onFailure { e ->
-                            Logger.e(logTag, "ComposeBattery", "Failed processing $className#initView", e)
+                            applyVisibilityToBindableBatteryView(view)
                         }
                     }
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibleState" }.forEach { method ->
-                    module.hookBefore(method) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBefore
+                    module.hookBeforeGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
                         if (isEnabledProvider() && isStockBatteryView(view) && chain.args.isNotEmpty()) {
                             chain.args[0] = 2 // STATE_HIDDEN
                         }
@@ -260,8 +268,8 @@ internal class StockBatterySuppressor(
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibility" }.forEach { method ->
-                    module.hookBefore(method) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBefore
+                    module.hookBeforeGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
                         if (isEnabledProvider() && isStockBatteryView(view) && chain.args.isNotEmpty()) {
                             chain.args[0] = View.GONE
                         }
@@ -293,8 +301,30 @@ internal class StockBatterySuppressor(
                 var hookedCount = 0
                 clazz.declaredMethods.filter { matcher(it.name) }.forEach { method ->
                     module.hook(method).intercept { chain ->
-                        withShadeHeaderScope {
+                        if (health.isTripped) return@intercept chain.proceed()
+                        var prevDepth = -1
+                        val entered = try {
+                            prevDepth = enterShadeHeaderScope()
+                            true
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${method.name}#enter")
+                            false
+                        }
+                        try {
                             chain.proceed()
+                        } finally {
+                            if (entered) {
+                                try {
+                                    exitShadeHeaderScope(prevDepth)
+                                    health.recordSuccess()
+                                } catch (e: VirtualMachineError) {
+                                    throw e
+                                } catch (t: Throwable) {
+                                    health.recordFailure(t, "${method.name}#exit")
+                                }
+                            }
                         }
                     }
                     hookedCount++
@@ -336,27 +366,75 @@ internal class StockBatterySuppressor(
             }.forEach { method ->
                 val isUnifiedBatteryEntry = method.name == "UnifiedBattery" || method.name == "UnifiedBattery\$default"
                 module.hook(method).intercept { chain ->
-                    val candidateVm = if (isUnifiedBatteryEntry) chain.args.getOrNull(0) else null
-                    if (shouldBypassForShadeHeader(candidateVm)) {
+                    if (health.isTripped) {
+                        return@intercept chain.proceed()
+                    }
+                    var bypassShade = false
+                    var shouldCancel = false
+                    try {
+                        val candidateVm = if (isUnifiedBatteryEntry) chain.args.getOrNull(0) else null
+                        if (shouldBypassForShadeHeader(candidateVm)) {
+                            bypassShade = true
+                        } else {
+                            // Subscribe the enclosing RecomposeScope before branching so both enable and disable
+                            // transitions reliably trigger Compose recomposition even without WiFi/VPN activity.
+                            composeBridge.observe(chain.args)
+                            if (isEnabledProvider()) {
+                                // Flip percent TextView visibility inside the same Compose animation frame
+                                // so View layout and Compose battery removal commit atomically without bounce.
+                                onComposeFrameSync()
+                                Logger.i(logTag, "ComposeModifier", "Intercepted & cancelled composition of ${method.name}")
+                                shouldCancel = true
+                            }
+                        }
+                        health.recordSuccess()
+                    } catch (e: VirtualMachineError) {
+                        throw e
+                    } catch (t: Throwable) {
+                        health.recordFailure(t, "${method.name}#pre")
+                    }
+
+                    if (shouldCancel) {
+                        return@intercept null
+                    }
+
+                    if (bypassShade) {
                         // Keep Shade Header scope active for nested calls even when Compose restarts
                         // UnifiedBattery directly without re-entering BatteryWithEstimate.
-                        return@intercept withShadeHeaderScope {
+                        var prevDepth = -1
+                        val entered = try {
+                            prevDepth = enterShadeHeaderScope()
+                            true
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${method.name}#shadeEnter")
+                            false
+                        }
+                        return@intercept try {
                             chain.proceed()
+                        } finally {
+                            if (entered) {
+                                try {
+                                    exitShadeHeaderScope(prevDepth)
+                                } catch (e: VirtualMachineError) {
+                                    throw e
+                                } catch (t: Throwable) {
+                                    health.recordFailure(t, "${method.name}#shadeExit")
+                                }
+                            }
                         }
                     }
 
-                    // Subscribe the enclosing RecomposeScope before branching so both enable and disable
-                    // transitions reliably trigger Compose recomposition even without WiFi/VPN activity.
-                    composeBridge.observe(chain.args)
-                    if (isEnabledProvider()) {
-                        // Flip percent TextView visibility inside the same Compose animation frame
-                        // so View layout and Compose battery removal commit atomically without bounce.
-                        onComposeFrameSync()
-                        Logger.i(logTag, "ComposeModifier", "Intercepted & cancelled composition of ${method.name}")
-                        return@intercept null
-                    }
                     val result = chain.proceed()
-                    onComposeFrameSync()
+                    try {
+                        onComposeFrameSync()
+                        health.recordSuccess()
+                    } catch (e: VirtualMachineError) {
+                        throw e
+                    } catch (t: Throwable) {
+                        health.recordFailure(t, "${method.name}#post")
+                    }
                     result
                 }
             }

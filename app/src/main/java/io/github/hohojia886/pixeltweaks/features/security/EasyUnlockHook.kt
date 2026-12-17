@@ -10,13 +10,16 @@ import io.github.hohojia886.pixeltweaks.core.ipc.BroadcastSender
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -134,35 +137,36 @@ object EasyUnlockHook : FeatureHook {
     }
 
     private fun applyNativeHijack(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         runCatching {
             val lpuClass = classLoader.loadClass("com.android.internal.widget.LockPatternUtils")
 
             lpuClass.declaredMethods.filter {
                 it.name == "isAutoPinConfirmEnabled" || it.name == "isAutoPinConfirmSetInSettings"
             }.forEach { m ->
-                module.hook(m).intercept { chain ->
-                    if (isEnabled && learnedPinLength > 0) {
-                        if (isBypassActive || isFirstUnlockDone) return@intercept true
+                module.hookInterceptGuarded(m, health) {
+                    if (isEnabled && learnedPinLength > 0 && (isBypassActive || isFirstUnlockDone)) {
+                        true
+                    } else {
+                        HookProceed
                     }
-                    chain.proceed()
                 }
             }
 
             lpuClass.declaredMethods.filter { it.name == "getPinLength" }.forEach { m ->
-                module.hook(m).intercept { chain ->
-                    if (isEnabled && learnedPinLength > 0) {
-                        if (isBypassActive || isFirstUnlockDone) {
-                            Logger.i(TAG, "Active", "Spoofed getPinLength -> $learnedPinLength")
-                            return@intercept learnedPinLength
-                        }
+                module.hookInterceptGuarded(m, health) {
+                    if (isEnabled && learnedPinLength > 0 && (isBypassActive || isFirstUnlockDone)) {
+                        Logger.i(TAG, "Active", "Spoofed getPinLength -> $learnedPinLength")
+                        learnedPinLength
+                    } else {
+                        HookProceed
                     }
-                    chain.proceed()
                 }
             }
 
             lpuClass.declaredMethods.filter { it.name == "userHas6DigitPin" }.forEach { m ->
-                module.hook(m).intercept { chain ->
-                    if (shouldSpoofSixDigitPin()) true else chain.proceed()
+                module.hookInterceptGuarded(m, health) {
+                    if (shouldSpoofSixDigitPin()) true else HookProceed
                 }
             }
 
@@ -171,60 +175,76 @@ object EasyUnlockHook : FeatureHook {
                 it.name == "checkCredential" || it.name == "verifyCredential" || it.name == "checkPassword"
             }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    val cred = chain.args.find { arg ->
-                        arg != null && (arg is CharSequence || arg is ByteArray || arg.javaClass.simpleName.contains("Credential"))
-                    }
-                    if (isPinCredential(cred)) {
-                        val size = getCredentialSize(cred)
-                        if (size > 0) {
-                            pendingCredentialLength = size
-                            Logger.d(TAG, "Active", "Intercepted PIN credential attempt, size=$size")
-                        }
-                    } else {
-                        pendingCredentialLength = -1
-                    }
+                    if (!health.isTripped) {
+                        try {
+                            val cred = chain.args.find { arg ->
+                                arg != null && (arg is CharSequence || arg is ByteArray || arg.javaClass.simpleName.contains("Credential"))
+                            }
+                            if (isPinCredential(cred)) {
+                                val size = getCredentialSize(cred)
+                                if (size > 0) {
+                                    pendingCredentialLength = size
+                                    Logger.d(TAG, "Active", "Intercepted PIN credential attempt, size=$size")
+                                }
+                            } else {
+                                pendingCredentialLength = -1
+                            }
 
-                    val callbackArg = chain.args.find { arg ->
-                        arg != null && (arg.javaClass.simpleName.contains("Callback") || arg.javaClass.interfaces.any { it.simpleName.contains("Callback") })
-                    }
+                            val callbackArg = chain.args.find { arg ->
+                                arg != null && (arg.javaClass.simpleName.contains("Callback") || arg.javaClass.interfaces.any { it.simpleName.contains("Callback") })
+                            }
 
-                    if (callbackArg != null && hookedCallbackClasses.add(callbackArg.javaClass)) {
-                        runCatching {
-                            callbackArg.javaClass.declaredMethods.filter {
-                                it.name == "onChecked" || it.name == "onEarlyMatched" || it.name == "onCredentialVerified"
-                            }.forEach { cbMethod ->
-                                val boolIndex = cbMethod.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
-                                module.hookBefore(cbMethod) { cbChain ->
-                                    val matched = if (cbMethod.name == "onEarlyMatched") true
-                                    else if (boolIndex >= 0) cbChain.args[boolIndex] as? Boolean == true
-                                    else false
-                                    if (matched && pendingCredentialLength > 0) {
-                                        commitLearnedLength(pendingCredentialLength, "LockPatternUtils Callback")
+                            if (callbackArg != null && hookedCallbackClasses.add(callbackArg.javaClass)) {
+                                runCatching {
+                                    callbackArg.javaClass.declaredMethods.filter {
+                                        it.name == "onChecked" || it.name == "onEarlyMatched" || it.name == "onCredentialVerified"
+                                    }.forEach { cbMethod ->
+                                        val boolIndex = cbMethod.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
+                                        module.hookBeforeGuarded(cbMethod, health) { cbChain ->
+                                            val matched = if (cbMethod.name == "onEarlyMatched") true
+                                            else if (boolIndex >= 0) cbChain.args[boolIndex] as? Boolean == true
+                                            else false
+                                            if (matched && pendingCredentialLength > 0) {
+                                                commitLearnedLength(pendingCredentialLength, "LockPatternUtils Callback")
+                                            }
+                                            pendingCredentialLength = -1
+                                            lastEnteredPinLength = -1
+                                        }
                                     }
-                                    pendingCredentialLength = -1
-                                    lastEnteredPinLength = -1
+                                }.onFailure { e ->
+                                    Logger.e(TAG, "Error", "Failed to hook callback on ${callbackArg.javaClass.name}", e)
                                 }
                             }
-                        }.onFailure { e ->
-                            Logger.e(TAG, "Error", "Failed to hook callback on ${callbackArg.javaClass.name}", e)
+                            health.recordSuccess()
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#pre")
                         }
                     }
 
                     val result = chain.proceed()
 
-                    if (result != null && pendingCredentialLength > 0) {
-                        val isSuccess = runCatching {
-                            val resCode = findMethod(result.javaClass, "getResponseCode")?.invoke(result) as? Int
-                            val matched = findMethod(result.javaClass, "isMatched")?.invoke(result) as? Boolean
-                            isCredentialCheckSuccess(result, resCode, matched)
-                        }.onFailure { e ->
-                            Logger.d(TAG, "Probe", "Credential check response object lacked status getters: ${e.message}")
-                        }.getOrDefault(false)
+                    if (!health.isTripped && result != null && pendingCredentialLength > 0) {
+                        try {
+                            val isSuccess = runCatching {
+                                val resCode = findMethod(result.javaClass, "getResponseCode")?.invoke(result) as? Int
+                                val matched = findMethod(result.javaClass, "isMatched")?.invoke(result) as? Boolean
+                                isCredentialCheckSuccess(result, resCode, matched)
+                            }.onFailure { e ->
+                                Logger.d(TAG, "Probe", "Credential check response object lacked status getters: ${e.message}")
+                            }.getOrDefault(false)
 
-                        if (isSuccess) {
-                            commitLearnedLength(pendingCredentialLength, "LockPatternUtils Return")
-                            pendingCredentialLength = -1
-                            lastEnteredPinLength = -1
+                            if (isSuccess) {
+                                commitLearnedLength(pendingCredentialLength, "LockPatternUtils Return")
+                                pendingCredentialLength = -1
+                                lastEnteredPinLength = -1
+                            }
+                            health.recordSuccess()
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "${m.name}#post")
                         }
                     }
 
@@ -258,8 +278,8 @@ object EasyUnlockHook : FeatureHook {
                     clazz.declaredMethods.filter {
                         it.name == "verifyPasswordAndUnlock" || it.name == "resetPasswordText"
                     }.forEach { m ->
-                        module.hookBefore(m) { chain ->
-                            val instance = chain.thisObject ?: return@hookBefore
+                        module.hookBeforeGuarded(m, health) { chain ->
+                            val instance = chain.thisObject ?: return@hookBeforeGuarded
                             captureEnteredPinLength(instance, candidateFieldNames, className)
                         }
                     }
@@ -267,7 +287,7 @@ object EasyUnlockHook : FeatureHook {
                     // Capture & evaluate entered PIN length cleanly once in a single hook per onPasswordChecked overload
                     clazz.declaredMethods.filter { it.name == "onPasswordChecked" }.forEach { m ->
                         val boolIndex = m.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
-                        module.hookBefore(m) { chain ->
+                        module.hookBeforeGuarded(m, health) { chain ->
                             val instance = chain.thisObject
                             if (instance != null && lastEnteredPinLength <= 0) {
                                 captureEnteredPinLength(instance, candidateFieldNames, className)

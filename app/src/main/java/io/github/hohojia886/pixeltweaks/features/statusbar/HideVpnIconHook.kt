@@ -12,12 +12,17 @@ import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.ui.ComposeRecompositionBridge
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.hohojia886.pixeltweaks.core.xposed.safeDeoptimize
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
@@ -278,6 +283,7 @@ object HideVpnIconHook : FeatureHook {
             Logger.d(TAG, "Probe", "SnapshotStateKt.derivedStateOf deoptimization skipped: ${e.message}")
         }
 
+        val health = FeatureHealthGuard.handleFor(name)
         // Layer A: Non-minified or retained getIconViewModels() method.
         runCatching {
             val getViewModelsMethod = implClass.declaredMethods.find {
@@ -285,8 +291,29 @@ object HideVpnIconHook : FeatureHook {
             }
             if (getViewModelsMethod != null) {
                 module.hook(getViewModelsMethod).intercept { chain ->
-                    composeBridge.observe(emptyList())
-                    filterVpnFromIconList(chain.proceed())
+                    if (!health.isTripped) {
+                        try {
+                            composeBridge.observe(emptyList())
+                            health.recordSuccess()
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "getIconViewModels#pre")
+                        }
+                    }
+                    val rawIcons = chain.proceed()
+                    if (!health.isTripped) {
+                        try {
+                            val filtered = filterVpnFromIconList(rawIcons)
+                            health.recordSuccess()
+                            return@intercept filtered
+                        } catch (e: VirtualMachineError) {
+                            throw e
+                        } catch (t: Throwable) {
+                            health.recordFailure(t, "getIconViewModels#post")
+                        }
+                    }
+                    rawIcons
                 }
                 Logger.i(TAG, "ComposeVpn", "Hooked SystemStatusIconsViewModelImpl#getIconViewModels")
             }
@@ -309,8 +336,29 @@ object HideVpnIconHook : FeatureHook {
             }.forEach { invokeMethod ->
                 runCatching {
                     module.hook(invokeMethod).intercept { chain ->
-                        composeBridge.observe(emptyList())
-                        filterVpnFromIconList(chain.proceed())
+                        if (!health.isTripped) {
+                            try {
+                                composeBridge.observe(emptyList())
+                                health.recordSuccess()
+                            } catch (e: VirtualMachineError) {
+                                throw e
+                            } catch (t: Throwable) {
+                                health.recordFailure(t, "lambdaInvoke#pre")
+                            }
+                        }
+                        val rawIcons = chain.proceed()
+                        if (!health.isTripped) {
+                            try {
+                                val filtered = filterVpnFromIconList(rawIcons)
+                                health.recordSuccess()
+                                return@intercept filtered
+                            } catch (e: VirtualMachineError) {
+                                throw e
+                            } catch (t: Throwable) {
+                                health.recordFailure(t, "lambdaInvoke#post")
+                            }
+                        }
+                        rawIcons
                     }
                     hookedLambdaCount++
                 }.onFailure { e ->
@@ -330,12 +378,11 @@ object HideVpnIconHook : FeatureHook {
             derivedStateClass.declaredConstructors.filter {
                 it.parameterCount >= 1 && it.parameterTypes[0] == function0Class
             }.forEach { ctor ->
-                module.hook(ctor).intercept { chain ->
+                module.hookBeforeGuarded(ctor, health) { chain ->
                     val calculation = chain.args.getOrNull(0)
                     if (calculation != null && isSystemStatusIconsCalculation(calculation, implClass)) {
                         chain.args[0] = wrapDerivedCalculation(classLoader, function0Class, calculation)
                     }
-                    chain.proceed()
                 }
             }
             Logger.i(TAG, "ComposeVpn", "Installed DerivedSnapshotState wrapper guard for SystemStatusIconsViewModelImpl")
@@ -399,6 +446,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyComposeVpnHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         val className = "com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel"
         runCatching {
             val clazz = classLoader.loadClass(className)
@@ -408,16 +456,14 @@ object HideVpnIconHook : FeatureHook {
                 val isBool = method.returnType == Boolean::class.javaPrimitiveType ||
                     method.returnType == java.lang.Boolean.TYPE
                 if ((method.name == "getVisible" || method.name == "isVisible") && isBool) {
-                    module.hook(method).intercept { chain ->
+                    module.hookInterceptGuarded(method, health) {
                         composeBridge.observe(emptyList())
-                        if (isEnabled) return@intercept false
-                        chain.proceed()
+                        if (isEnabled) false else HookProceed
                     }
                 } else if (method.name == "getIcon") {
-                    module.hook(method).intercept { chain ->
+                    module.hookInterceptGuarded(method, health) {
                         composeBridge.observe(emptyList())
-                        if (isEnabled) return@intercept null
-                        chain.proceed()
+                        if (isEnabled) null else HookProceed
                     }
                 }
             }
@@ -431,6 +477,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyStatusBarIconControllerVpnHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         val classNames = listOf(
             "com.android.systemui.statusbar.phone.ui.StatusBarIconControllerImpl",
             "com.android.systemui.statusbar.phone.StatusBarIconControllerImpl",
@@ -442,8 +489,7 @@ object HideVpnIconHook : FeatureHook {
                 val clazz = classLoader.loadClass(className)
 
                 clazz.declaredConstructors.forEach { constructor ->
-                    module.hook(constructor).intercept { chain ->
-                        val res = chain.proceed()
+                    module.hookAfterGuarded(constructor, health) { chain, _ ->
                         val controller = chain.thisObject
                         if (controller != null) {
                             synchronized(trackedIconControllers) {
@@ -455,14 +501,13 @@ object HideVpnIconHook : FeatureHook {
                                 syncVpnViaController(controller)
                             }
                         }
-                        res
                     }
                 }
 
                 clazz.declaredMethods.filter { !Modifier.isAbstract(it.modifiers) }.forEach { method ->
                     when (method.name) {
                         "setIconVisibility" -> {
-                            module.hook(method).intercept { chain ->
+                            module.hookBeforeGuarded(method, health) { chain ->
                                 val slot = chain.args.getOrNull(0)?.toString()
                                 if (isStrictSystemVpnSlot(slot)) {
                                     val requestedVisible = chain.args.getOrNull(1) as? Boolean
@@ -473,31 +518,48 @@ object HideVpnIconHook : FeatureHook {
                                         chain.args[1] = false
                                     }
                                 }
-                                chain.proceed()
                             }
                         }
                         "setIcon" -> {
                             module.hook(method).intercept { chain ->
-                                val slot = chain.args.getOrNull(0)?.toString()
-                                val isVpn = isStrictSystemVpnSlot(slot)
-                                if (isVpn && lastSystemVpnVisibility == null) {
-                                    lastSystemVpnVisibility = true
+                                var isVpn = false
+                                if (!health.isTripped) {
+                                    try {
+                                        val slot = chain.args.getOrNull(0)?.toString()
+                                        isVpn = isStrictSystemVpnSlot(slot)
+                                        if (isVpn && lastSystemVpnVisibility == null) {
+                                            lastSystemVpnVisibility = true
+                                        }
+                                        health.recordSuccess()
+                                    } catch (e: VirtualMachineError) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        health.recordFailure(t, "${method.name}#pre")
+                                    }
                                 }
                                 val res = chain.proceed()
-                                val controller = chain.thisObject
-                                if (isVpn && isEnabled && controller != null) {
-                                    syncVpnViaController(controller)
+                                if (!health.isTripped && isVpn && isEnabled) {
+                                    try {
+                                        val controller = chain.thisObject
+                                        if (controller != null) {
+                                            syncVpnViaController(controller)
+                                        }
+                                        health.recordSuccess()
+                                    } catch (e: VirtualMachineError) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        health.recordFailure(t, "${method.name}#post")
+                                    }
                                 }
                                 res
                             }
                         }
                         "removeAllIconsForSlot", "removeIcon" -> {
-                            module.hook(method).intercept { chain ->
+                            module.hookBeforeGuarded(method, health) { chain ->
                                 val slot = chain.args.getOrNull(0)?.toString()
                                 if (isStrictSystemVpnSlot(slot)) {
                                     lastSystemVpnVisibility = false
                                 }
-                                chain.proceed()
                             }
                         }
                     }
@@ -623,6 +685,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyBindableIconViewVpnHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         val classNames = listOf(
             "com.android.systemui.statusbar.pipeline.shared.ui.view.SingleBindableStatusBarComposeIconView",
             "com.android.systemui.statusbar.pipeline.shared.ui.view.SingleBindableStatusBarIconView",
@@ -635,45 +698,37 @@ object HideVpnIconHook : FeatureHook {
                 val clazz = classLoader.loadClass(className)
 
                 clazz.declaredMethods.filter { it.name == "initView" && !Modifier.isAbstract(it.modifiers) }.forEach { method ->
-                    module.hook(method).intercept { chain ->
-                        val res = chain.proceed()
-                        val view = chain.thisObject as? View ?: return@intercept res
-                        runCatching {
-                            val slot = chain.args.getOrNull(0)?.toString() ?: extractViewSlot(view)
-                            if (isStrictSystemVpnSlot(slot) && !hasStatusBarNotification(view)) {
-                                synchronized(trackedVpnViews) {
-                                    if (trackedVpnViews.none { it.get() == view }) {
-                                        trackedVpnViews.add(WeakReference(view))
-                                    }
-                                }
-                                if (isEnabled) {
-                                    applyVisibilityToVpnView(view)
+                    module.hookAfterGuarded(method, health) { chain, _ ->
+                        val view = chain.thisObject as? View ?: return@hookAfterGuarded
+                        val slot = chain.args.getOrNull(0)?.toString() ?: extractViewSlot(view)
+                        if (isStrictSystemVpnSlot(slot) && !hasStatusBarNotification(view)) {
+                            synchronized(trackedVpnViews) {
+                                if (trackedVpnViews.none { it.get() == view }) {
+                                    trackedVpnViews.add(WeakReference(view))
                                 }
                             }
-                        }.onFailure { e ->
-                            Logger.e(TAG, "SingleBindableVpn", "Failed processing $className#initView", e)
+                            if (isEnabled) {
+                                applyVisibilityToVpnView(view)
+                            }
                         }
-                        res
                     }
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibleState" && !Modifier.isAbstract(it.modifiers) }.forEach { method ->
-                    module.hook(method).intercept { chain ->
-                        val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+                    module.hookBeforeGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
                         if (isEnabled && chain.args.isNotEmpty() && isStrictSystemVpnView(view)) {
                             chain.args[0] = 2
                         }
-                        chain.proceed()
                     }
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibility" && !Modifier.isAbstract(it.modifiers) }.forEach { method ->
-                    module.hook(method).intercept { chain ->
-                        val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+                    module.hookBeforeGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
                         if (isEnabled && chain.args.isNotEmpty() && isStrictSystemVpnView(view)) {
                             chain.args[0] = View.GONE
                         }
-                        chain.proceed()
                     }
                 }
             }.onFailure { e ->
@@ -687,6 +742,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyStatusIconContainerVpnHooks(module: XposedModule, classLoader: ClassLoader) {
+        val health = FeatureHealthGuard.handleFor(name)
         val className = "com.android.systemui.statusbar.phone.StatusIconContainer"
         val containerClass = runCatching {
             classLoader.loadClass(className)
@@ -705,10 +761,9 @@ object HideVpnIconHook : FeatureHook {
         }
         if (onAttachedMethod != null) {
             runCatching {
-                module.hook(onAttachedMethod).intercept { chain ->
-                    val container = chain.thisObject as? ViewGroup ?: return@intercept chain.proceed()
+                module.hookBeforeGuarded(onAttachedMethod, health) { chain ->
+                    val container = chain.thisObject as? ViewGroup ?: return@hookBeforeGuarded
                     trackAndApplyContainerIgnoredSlots(container)
-                    chain.proceed()
                 }
             }.onFailure { e ->
                 Logger.e(TAG, "IconContainer", "Failed to hook $className#onAttachedToWindow", e)
@@ -717,13 +772,11 @@ object HideVpnIconHook : FeatureHook {
             Logger.d(TAG, "IconContainer", "$className does not declare onAttachedToWindow; tracking via constructors")
             runCatching {
                 containerClass.declaredConstructors.forEach { ctor ->
-                    module.hook(ctor).intercept { chain ->
-                        val res = chain.proceed()
+                    module.hookAfterGuarded(ctor, health) { chain, _ ->
                         val container = chain.thisObject as? ViewGroup
                         if (container != null) {
                             trackAndApplyContainerIgnoredSlots(container)
                         }
-                        res
                     }
                 }
             }.onFailure { e ->
@@ -735,12 +788,12 @@ object HideVpnIconHook : FeatureHook {
             containerClass.declaredMethods.filter {
                 (it.name == "addView" || it.name == "onViewAdded") && !Modifier.isAbstract(it.modifiers)
             }.forEach { method ->
-                module.hook(method).intercept { chain ->
+                module.hookBeforeGuarded(method, health) { chain ->
                     val container = chain.thisObject as? ViewGroup
                     if (container != null) {
                         trackAndApplyContainerIgnoredSlots(container)
                     }
-                    val view = chain.args.getOrNull(0) as? View ?: return@intercept chain.proceed()
+                    val view = chain.args.getOrNull(0) as? View ?: return@hookBeforeGuarded
                     if (isStrictSystemVpnView(view)) {
                         trackVpnView(view)
                         if (isEnabled) {
@@ -754,7 +807,6 @@ object HideVpnIconHook : FeatureHook {
                             }
                         }
                     }
-                    chain.proceed()
                 }
             }
         }.onFailure { e ->

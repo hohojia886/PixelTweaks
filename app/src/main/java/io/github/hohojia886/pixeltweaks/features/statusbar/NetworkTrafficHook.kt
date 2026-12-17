@@ -28,13 +28,14 @@ import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
 import io.github.hohojia886.pixeltweaks.core.ui.StatusBarTintManager
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
-import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -209,21 +210,18 @@ object NetworkTrafficHook : FeatureHook {
         }
 
         runCatching {
+            val health = FeatureHealthGuard.handleFor(name)
             val clockClass = ctx.classLoader.loadClass("com.android.systemui.statusbar.policy.Clock")
             val onAttachedMethod = findMethod(clockClass, "onAttachedToWindow")
             if (onAttachedMethod != null) {
-                ctx.module.hookAfter(onAttachedMethod) { chain, _ ->
-                    runCatching {
-                        val clock = chain.thisObject as View
-                        ProcessRuntime.notifyContextAvailable(clock.context)
-                        ensureEnvironmentMonitors(clock.context)
-                        if (isStatusBarClock(clock)) {
-                            (clock.parent as? ViewGroup)?.let { parent ->
-                                attachToClock(clock, parent)
-                            }
+                ctx.module.hookAfterGuarded(onAttachedMethod, health) { chain, _ ->
+                    val clock = chain.thisObject as View
+                    ProcessRuntime.notifyContextAvailable(clock.context)
+                    ensureEnvironmentMonitors(clock.context)
+                    if (isStatusBarClock(clock)) {
+                        (clock.parent as? ViewGroup)?.let { parent ->
+                            attachToClock(clock, parent)
                         }
-                    }.onFailure { e ->
-                        Logger.e(TAG, "Error", "Hitchhiker injection failed", e)
                     }
                 }
             } else {

@@ -133,11 +133,18 @@ class XposedEntry : XposedModule() {
     private fun dispatchFeatures(activeTargets: Set<ProcessTarget>, ctx: HookContext) {
         features.forEach { feature ->
             if (feature.targets.none { it in activeTargets }) return@forEach
-            runCatching {
+            val health = FeatureHealthGuard.handleFor(feature.name)
+            if (health.isTripped) {
+                Logger.d("Hook", "Skipped", "[${feature.name}] circuit open for ${ctx.packageName}")
+                return@forEach
+            }
+            try {
                 feature.onHook(ctx)
                 Logger.i("Hook", "Applied", "[${feature.name}] initialized for ${ctx.packageName}")
-            }.onFailure { t ->
-                Logger.e("Hook", "Error", "[${feature.name}] failed for ${ctx.packageName}", t)
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                health.tripImmediately(t, "registration failed for ${ctx.packageName}")
             }
         }
     }

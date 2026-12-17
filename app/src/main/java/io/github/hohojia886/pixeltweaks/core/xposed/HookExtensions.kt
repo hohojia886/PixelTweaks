@@ -50,6 +50,115 @@ inline fun XposedModule.hookAfter(
 }
 
 /**
+ * Sentinel returned by [hookInterceptGuarded] blocks to let the original method execute normally
+ * via `chain.proceed()` outside the module's exception boundary.
+ */
+object HookProceed
+
+/**
+ * Installs a guarded before-method hook backed by [health].
+ *
+ * Only exceptions thrown inside [block] increment [FeatureCircuitHandle]; `chain.proceed()` runs
+ * strictly outside the module's catch block so framework exceptions propagate untouched.
+ *
+ * @param method Target [Executable] to hook.
+ * @param health Circuit breaker handle owning this callback.
+ * @param block Callback executed prior to `chain.proceed()`.
+ * @return Handle representing the registered hook.
+ */
+inline fun XposedModule.hookBeforeGuarded(
+    method: Executable,
+    health: FeatureCircuitHandle,
+    crossinline block: (XposedInterface.Chain) -> Unit,
+): XposedInterface.HookHandle {
+    return this.hook(method).intercept { chain ->
+        if (!health.isTripped) {
+            try {
+                block(chain)
+                health.recordSuccess()
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                health.recordFailure(t, method.name)
+            }
+        }
+        chain.proceed()
+    }
+}
+
+/**
+ * Installs a guarded after-method hook backed by [health].
+ *
+ * Executes `chain.proceed()` outside any module catch block before invoking [block].
+ *
+ * @param method Target [Executable] to hook.
+ * @param health Circuit breaker handle owning this callback.
+ * @param block Callback inspecting the original return value.
+ * @return Handle representing the registered hook.
+ */
+inline fun XposedModule.hookAfterGuarded(
+    method: Executable,
+    health: FeatureCircuitHandle,
+    crossinline block: (chain: XposedInterface.Chain, result: Any?) -> Unit,
+): XposedInterface.HookHandle {
+    return this.hook(method).intercept { chain ->
+        val res = chain.proceed()
+        if (!health.isTripped) {
+            try {
+                block(chain, res)
+                health.recordSuccess()
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                health.recordFailure(t, method.name)
+            }
+        }
+        res
+    }
+}
+
+/**
+ * Installs a guarded method interceptor backed by [health] while keeping `chain.proceed()` outside
+ * any module catch block.
+ *
+ * Return [HookProceed] from [block] to delegate to `chain.proceed()`; returning any other value
+ * (including `null`) replaces the original method return value.
+ *
+ * @param method Target [Executable] to hook.
+ * @param health Circuit breaker handle owning this callback.
+ * @param block Pre-proceed decision callback returning [HookProceed] or an override value.
+ * @return Handle representing the registered hook.
+ */
+inline fun XposedModule.hookInterceptGuarded(
+    method: Executable,
+    health: FeatureCircuitHandle,
+    crossinline block: (XposedInterface.Chain) -> Any?,
+): XposedInterface.HookHandle {
+    return this.hook(method).intercept { chain ->
+        if (!health.isTripped) {
+            var hasOverride = false
+            var overrideResult: Any? = null
+            try {
+                val candidate = block(chain)
+                health.recordSuccess()
+                if (candidate !== HookProceed) {
+                    hasOverride = true
+                    overrideResult = candidate
+                }
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                health.recordFailure(t, method.name)
+            }
+            if (hasOverride) {
+                return@intercept overrideResult
+            }
+        }
+        chain.proceed()
+    }
+}
+
+/**
  * Attempts to deoptimize a caller [executable] so AOT-compiled methods cannot inline hooked callees.
  * Wraps framework `deoptimize` calls cleanly and logs failures instead of throwing.
  *
