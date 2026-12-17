@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">வரம்பு: 1MB/s</string>
     <string name="traffic_threshold_kb">வரம்பு: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN ஐகானை மறை</string>
-    <string name="hide_vpn_icon_summary">ஸ்டேட்டஸ் பாரில் திறவுகோல் ஐகானை மறைக்க (புதுப்பிக்க ரீபூட் அல்லது நெட்வொர்க் மாற்றம் தேவை)</string>
+    <string name="hide_vpn_icon_summary">ஸ்டேட்டஸ் பாரில் திறவுகோல் ஐகானை மறைக்க</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">முதன்மை பதிவேடு</string>

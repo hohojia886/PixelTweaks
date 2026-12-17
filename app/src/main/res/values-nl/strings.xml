@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Drempelwaarde: 1MB/s</string>
     <string name="traffic_threshold_kb">Drempelwaarde: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN-pictogram verbergen</string>
-    <string name="hide_vpn_icon_summary">Verberg het sleutelpictogram in de statusbalk (herstart of netwerkwissel vereist)</string>
+    <string name="hide_vpn_icon_summary">Verberg het sleutelpictogram in de statusbalk</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Hoofd-logging</string>

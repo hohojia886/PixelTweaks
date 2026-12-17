@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Ambang: 1MB/s</string>
     <string name="traffic_threshold_kb">Ambang: %1$d KB/s</string>
     <string name="hide_vpn_icon">Sembunyikan Ikon VPN</string>
-    <string name="hide_vpn_icon_summary">Sembunyikan ikon kunci dalam bar status (memerlukan mulakan semula atau tukar rangkaian untuk kemas kini)</string>
+    <string name="hide_vpn_icon_summary">Sembunyikan ikon kunci dalam bar status</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Log Utama</string>

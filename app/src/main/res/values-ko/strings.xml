@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">임계값: 1MB/s</string>
     <string name="traffic_threshold_kb">임계값: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN 아이콘 숨기기</string>
-    <string name="hide_vpn_icon_summary">상태 표시줄의 열쇠 아이콘 숨기기 (설정 변경 후 재부팅 또는 네트워크 전환 필요)</string>
+    <string name="hide_vpn_icon_summary">상태 표시줄의 열쇠 아이콘 숨기기</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">마스터 로그</string>

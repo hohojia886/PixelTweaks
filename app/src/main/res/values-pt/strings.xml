@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Limite: 1MB/s</string>
     <string name="traffic_threshold_kb">Limite: %1$d KB/s</string>
     <string name="hide_vpn_icon">Ocultar ícone da VPN</string>
-    <string name="hide_vpn_icon_summary">Ocultar o ícone de chave na barra de status (requer reinicialização ou alternância de rede)</string>
+    <string name="hide_vpn_icon_summary">Ocultar o ícone de chave na barra de status</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Log Mestre</string>

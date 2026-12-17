@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Threshold: 1MB/s</string>
     <string name="traffic_threshold_kb">Threshold: %1$d KB/s</string>
     <string name="hide_vpn_icon">Hide VPN Icon</string>
-    <string name="hide_vpn_icon_summary">Hide the key icon in the status bar (requires reboot or network toggle to refresh)</string>
+    <string name="hide_vpn_icon_summary">Hide the key icon in the status bar</string>
 
     <!-- Debug & Logs (With Logcat Tags) -->
     <string name="master_log">Master Logging</string>

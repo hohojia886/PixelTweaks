@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">सीमा: 1MB/s</string>
     <string name="traffic_threshold_kb">सीमा: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN आइकन छुपाएं</string>
-    <string name="hide_vpn_icon_summary">स्टेटस बार में कुंजी आइकन छिपाएँ (अपडेट के लिए रीबूट या नेटवर्क स्विच की आवश्यकता है)</string>
+    <string name="hide_vpn_icon_summary">स्टेटस बार में कुंजी आइकन छिपाएँ</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">मुख्य लॉगिंग</string>

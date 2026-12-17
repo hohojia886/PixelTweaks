@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Soglia: 1MB/s</string>
     <string name="traffic_threshold_kb">Soglia: %1$d KB/s</string>
     <string name="hide_vpn_icon">Nascondi icona VPN</string>
-    <string name="hide_vpn_icon_summary">Nascondi l\'icona della chiave nella barra di stato (richiede il riavvio o il cambio di rete per aggiornare)</string>
+    <string name="hide_vpn_icon_summary">Nascondi l\'icona della chiave nella barra di stato</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Registro principale</string>

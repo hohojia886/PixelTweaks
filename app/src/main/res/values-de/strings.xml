@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Schwellenwert: 1MB/s</string>
     <string name="traffic_threshold_kb">Schwellenwert: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN-Symbol ausblenden</string>
-    <string name="hide_vpn_icon_summary">Das Schlüsselsymbol in der Statusleiste ausblenden (Neustart oder Netzwerkwechsel erforderlich)</string>
+    <string name="hide_vpn_icon_summary">Das Schlüsselsymbol in der Statusleiste ausblenden</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Hauptprotokollierung</string>

@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">門檻: 1MB/s</string>
     <string name="traffic_threshold_kb">門檻: %1$d KB/s</string>
     <string name="hide_vpn_icon">隱藏 VPN 圖示</string>
-    <string name="hide_vpn_icon_summary">在狀態列隱藏 VPN 鑰匙圖示（切換後需重開機或切換網路以更新）</string>
+    <string name="hide_vpn_icon_summary">在狀態列隱藏 VPN 鑰匙圖示</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">主日誌開關</string>

@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Küszöbérték: 1MB/s</string>
     <string name="traffic_threshold_kb">Küszöbérték: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN ikon elrejtése</string>
-    <string name="hide_vpn_icon_summary">Kulcs ikon elrejtése az állapotsoron (a frissítéshez újraindítás vagy hálózatváltás szükséges)</string>
+    <string name="hide_vpn_icon_summary">Kulcs ikon elrejtése az állapotsoron</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Fő naplózás</string>

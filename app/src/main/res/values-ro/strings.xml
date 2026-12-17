@@ -74,7 +74,7 @@
     <string name="traffic_threshold_mb">Prag: 1MB/s</string>
     <string name="traffic_threshold_kb">Prag: %1$d KB/s</string>
     <string name="hide_vpn_icon">Ascunde pictograma VPN</string>
-    <string name="hide_vpn_icon_summary">Ascunde pictograma cheie din bara de stare (necesită repornire sau comutare rețea pentru actualizare)</string>
+    <string name="hide_vpn_icon_summary">Ascunde pictograma cheie din bara de stare</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Jurnalizare principală</string>

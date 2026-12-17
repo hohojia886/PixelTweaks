@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">閾値: 1MB/s</string>
     <string name="traffic_threshold_kb">閾値: %1$d KB/s</string>
     <string name="hide_vpn_icon">VPN アイコンを非表示</string>
-    <string name="hide_vpn_icon_summary">ステータスバーの鍵アイコンを非表示にする（切り替え後に再起動またはネットワーク切替が必要）</string>
+    <string name="hide_vpn_icon_summary">ステータスバーの鍵アイコンを非表示にする</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">マスターログ</string>

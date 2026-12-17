@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">门槛: 1MB/s</string>
     <string name="traffic_threshold_kb">门槛: %1$d KB/s</string>
     <string name="hide_vpn_icon">隐藏 VPN 图标</string>
-    <string name="hide_vpn_icon_summary">在状态栏隐藏 VPN 钥匙图标（切换后需重启或切换网络以更新）</string>
+    <string name="hide_vpn_icon_summary">在状态栏隐藏 VPN 钥匙图标</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">主日志开关</string>

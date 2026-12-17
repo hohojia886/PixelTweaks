@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Prahová hodnota: 1MB/s</string>
     <string name="traffic_threshold_kb">Prahová hodnota: %1$d KB/s</string>
     <string name="hide_vpn_icon">Skrýt ikonu VPN</string>
-    <string name="hide_vpn_icon_summary">Skrýt ikonu klíče ve stavovém řádku (vyžaduje restart nebo přepnutí sítě pro aktualizaci)</string>
+    <string name="hide_vpn_icon_summary">Skrýt ikonu klíče ve stavovém řádku</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Hlavní protokolování</string>

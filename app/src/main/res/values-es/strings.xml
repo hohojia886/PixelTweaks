@@ -78,7 +78,7 @@
     <string name="traffic_threshold_mb">Umbral: 1MB/s</string>
     <string name="traffic_threshold_kb">Umbral: %1$d KB/s</string>
     <string name="hide_vpn_icon">Ocultar icono de VPN</string>
-    <string name="hide_vpn_icon_summary">Ocultar el icono de la llave en la barra de estado (requiere reiniciar o cambiar de red para actualizar)</string>
+    <string name="hide_vpn_icon_summary">Ocultar el icono de la llave en la barra de estado</string>
 
     <!-- Debug & Logs -->
     <string name="master_log">Registro maestro</string>
