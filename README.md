@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**Version:** v1.4.0  
+**Version:** v1.4.1  
 **Target:** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 **Language:** **English** | [繁體中文 (Traditional Chinese)](README_ZHT.md)
@@ -28,13 +28,13 @@ A professional, high-performance Xposed module tailored specifically for Google 
   <em>(Click any image to view full size)</em>
 </p>
 
-## ✨ Features (v1.4.0)
+## ✨ Features (v1.4.1)
 
 ### 📶 Status Bar
 - **Status Bar Battery Percent**: Displays clean text battery percentage (e.g. `100%`) at the far-right of the status bar, suppressing stock Android 17 Compose status bar battery icons (`UnifiedBatteryKt`) while preserving the Quick Settings Shade Header battery and matching Clock typography, tint, and charging pulse gradient.
 - **Camera Hole Energy Ring**: Dynamic battery energy ring rendered around the front camera cutout (`DisplayCutout`) featuring threshold colors, 3s unlock neon glow surge, <10% per-minute breathing pulse, 3s charging HSV rainbow gradient, Battery Saver orange (`#FF9500`), smooth 1-minute clock rotation, offset & stroke sliders, "Show Only While Charging", and automatic screen-off pause.
 - **Network Traffic Indicator**: Real-time upload/download speed monitor in the status bar with automatic tint syncing and configurable interval, font size, and auto-hide threshold.
-- **Hide VPN Icon**: Suppresses the persistent VPN key icon across Android 17 Compose (`VpnIconViewModel`), `Settings.Secure`, icon controllers, and dynamic View tree scanning.
+- **Hide VPN Icon**: Suppresses the persistent system VPN key icon across Android 17 Compose (`SystemStatusIconsViewModelImpl` + `VpnIconViewModel` with instant `ComposeRecompositionBridge` updates) and legacy controllers while strictly excluding third-party app notifications (such as AdGuard).
 
 ### 🧩 Interface & Quick Settings
 - **Clear All Button**: Adds a native-style "Clear all" button (or floating tablet pill) to the Pixel Launcher Recents overview.
@@ -62,7 +62,7 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Per-App Language Selection**: Native Android 13+ language switcher supporting 18 Pixel market languages.
 - **System Build Number**: Displays current firmware `Build.DISPLAY`.
 
-## 🏗️ Architecture (v1.4.0)
+## 🏗️ Architecture (v1.4.1)
 
 PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.pixeltweaks`:
 - **`core/`**: Module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), multi-anchor context runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + DE revision reconciliation), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), and shared Compose/View/Battery utilities (`core/ui/`).
@@ -82,7 +82,7 @@ PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.
 - **Static Scope**: `android` (System Framework), `com.android.systemui`, and Pixel Launcher.
 
 ### Install
-1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to download `pixel-tweaks-v1.4.0-debug.apk` or `pixel-tweaks-v1.4.0-release.apk`.
+1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.1-debug.apk` or `pixel-tweaks-v1.4.1-release.apk`.
 2. Install the APK and enable PixelTweaks in your Xposed manager.
 3. Open **PixelTweaks** once to initialize DE settings and clear Android `STOPPED` state.
 4. Reboot your device.
@@ -90,7 +90,7 @@ PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.
 ## 📦 Build & Signing Instructions
 
 ### 1. Building Locally or via GitHub Actions
-- **GitHub Actions (Manual)**: Navigate to **Actions -> Build PixelTweaks APKs** and click **Run workflow**. Both `debug` and `release` APKs are compiled, tested, signed with the repository's shared [`debug.keystore`](debug.keystore) so both variants share an identical certificate for seamless switching, and uploaded as workflow artifacts.
+- **GitHub Actions (Manual + Auto Release)**: Navigate to **Actions -> Build PixelTweaks APKs** and click **Run workflow**. Both `debug` and `release` APKs are compiled, tested, signed with the repository's shared [`debug.keystore`](debug.keystore) so both variants share an identical certificate for seamless switching, uploaded as workflow artifacts, and automatically attached to a GitHub Release (`v<version>`) with English notes parsed from [ChangeLogs.md](ChangeLogs.md).
 - **Windows Batch Script**: Double-click **`Build_APKs.bat`**.
 - **Terminal**:
   ```bash

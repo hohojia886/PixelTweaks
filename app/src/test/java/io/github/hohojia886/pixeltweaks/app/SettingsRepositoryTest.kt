@@ -1,7 +1,9 @@
 package io.github.hohojia886.pixeltweaks.app
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.os.UserManager
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
@@ -13,6 +15,7 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -32,6 +35,11 @@ class SettingsRepositoryTest {
         XposedServiceHolder.resetForTest()
 
         context = ApplicationProvider.getApplicationContext()
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null) {
+            shadowOf(um).setUserUnlocked(true)
+        }
+
         val deContext = context.createDeviceProtectedStorageContext()
         context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE).edit(commit = true) { clear() }
@@ -81,5 +89,48 @@ class SettingsRepositoryTest {
 
         assertTrue(fakeRemote.getBoolean(PreferenceKeys.ENABLE_STATUSBAR_BATTERY_PERCENT, false))
         assertTrue(fakeRemote.getLong(PreferenceKeys.PREFS_REVISION, 0L) > 0L)
+    }
+
+    @Test
+    fun testDirectBootLockedStateAvoidsCeStorageAndReconcilesAfterUnlock() {
+        SettingsRepository.resetForTest()
+        val deContext = context.createDeviceProtectedStorageContext()
+        deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+
+        val um = context.getSystemService(UserManager::class.java)!!
+        shadowOf(um).setUserUnlocked(false)
+
+        val lockedCeGuardContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun createDeviceProtectedStorageContext(): Context = deContext
+
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+                if (!um.isUserUnlocked) {
+                    throw IllegalStateException(
+                        "SharedPreferences in credential encrypted storage are not available until after user (id 0) is unlocked"
+                    )
+                }
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+
+        // Constructing and mutating during Direct Boot must succeed without accessing CE storage.
+        val lockedRepo = SettingsRepository.getInstance(lockedCeGuardContext)
+        lockedRepo.savePreference(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+        lockedRepo.resetTransientSecurityOnBoot()
+        assertTrue(
+            deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+                .getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false)
+        )
+
+        // Simulate user unlock: reconciling must populate CE storage from DE seamlessly.
+        shadowOf(um).setUserUnlocked(true)
+        lockedRepo.reconcileCeStorageIfUnlocked()
+
+        val cePrefs = context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        assertTrue(cePrefs.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false))
+        assertTrue(cePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L) > 0L)
     }
 }

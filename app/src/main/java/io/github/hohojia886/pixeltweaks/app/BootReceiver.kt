@@ -7,8 +7,9 @@ import io.github.hohojia886.pixeltweaks.core.logging.Logger
 
 /**
  * Direct-Boot-aware [BroadcastReceiver] that seeds missing defaults, resets transient boot-only
- * security flags, and synchronizes settings across `RemotePreferences` and IPC broadcasts
- * upon `LOCKED_BOOT_COMPLETED`, `BOOT_COMPLETED`, or `MY_PACKAGE_REPLACED`.
+ * security flags, reconciles CE/DE storage after unlock, and synchronizes settings across
+ * `RemotePreferences` and IPC broadcasts upon `LOCKED_BOOT_COMPLETED`, `BOOT_COMPLETED`, or
+ * `MY_PACKAGE_REPLACED`.
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -25,13 +26,25 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            val repo = SettingsRepository.getInstance(context)
-            if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
-                repo.resetTransientSecurityOnBoot()
-            } else {
-                repo.syncAll()
+            runCatching {
+                val repo = SettingsRepository.getInstance(context)
+                when (action) {
+                    Intent.ACTION_BOOT_COMPLETED -> {
+                        repo.reconcileCeStorageIfUnlocked()
+                        repo.resetTransientSecurityOnBoot()
+                    }
+                    Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
+                        repo.resetTransientSecurityOnBoot()
+                    }
+                    else -> {
+                        repo.reconcileCeStorageIfUnlocked()
+                        repo.syncAll()
+                    }
+                }
+                Logger.i("BootReceiver", "Sync", "Self-healing sync performed for action: $action")
+            }.onFailure { e ->
+                Logger.e("BootReceiver", "Error", "Failed handling boot broadcast ($action)", e)
             }
-            Logger.i("BootReceiver", "Sync", "Self-healing sync performed for action: $action")
         }
     }
 }

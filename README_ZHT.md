@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**版本：** v1.4.0  
+**版本：** v1.4.1  
 **目標：** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 專為 Google Pixel 裝置量身打造的高效能專業 Xposed 模組。
@@ -30,13 +30,13 @@
   <em>(點擊任意圖片檢視原始大小)</em>
 </p>
 
-## ✨ 功能特點 (v1.4.0)
+## ✨ 功能特點 (v1.4.1)
 
 ### 📶 狀態列 (Status Bar)
 - **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩與充電脈衝漸層。
 - **前鏡頭環形電量光環**：圍繞前置鏡頭挖孔（`DisplayCutout`）的動態電量光環，支援電量色彩切換、解鎖 3 秒霓虹外發光、低電量 (<10%) 每分鐘呼吸脈動、充電 3 秒 HSV 彩虹漸層、省電模式橘色連動（`#FF9500`）、平滑旋轉、半徑/粗細微調滑桿與「僅在充電時顯示」。
 - **網路流量指示器**：狀態列即時上下傳網速監控，支援隨狀態列主題自動調整色彩，並可自訂刷新間隔、字體大小與自動隱藏門檻。
-- **隱藏 VPN 圖示**：隱藏狀態列常駐系統 VPN 鑰匙圖示，整合 Android 17 Compose `VpnIconViewModel`、`Settings.Secure`、控制器與視圖掃描路徑。
+- **隱藏 VPN 圖示**：隱藏狀態列常駐系統 VPN 鑰匙圖示，整合 Android 17 Compose 管線（`SystemStatusIconsViewModelImpl` + `VpnIconViewModel` 搭配 `ComposeRecompositionBridge` 即時切換）與傳統控制器，且嚴格排除第三方通知圖示（不會誤隱 AdGuard）。
 
 ### 🧩 介面與快捷設定 (Interface & Quick Settings)
 - **清除全部按鈕**：在 Pixel Launcher 近期任務（Recents）畫面新增原生風格（或平板懸浮膠囊）的「清除全部」按鈕。
@@ -64,9 +64,9 @@
 - **多國語系切換**：支援 Android 13+ 原生 Per-App Language 切換（含繁中、簡中、英、日、韓等 18 國語系）。
 - **系統版本號**：顯示目前系統 `Build.DISPLAY` 版本號。
 
-## 🏗️ 專案架構 (v1.4.0)
+## 🏗️ 專案架構 (v1.4.1)
 
-PixelTweaks v1.4.0 採用清楚的三層式模組化架構：
+PixelTweaks 採用清楚的三層式模組化架構：
 - **`core/`**：Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、四重冪等 Context 生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + DE `_prefs_revision` 版本對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、[`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt) 及共用 UI/系統工具（`core/ui/`）。
 - **`features/`**：各領域獨立 `FeatureHook` 實作（`battery/`、`statusbar/`、`launcher/`、`gestures/`、`quicksettings/`、`security/`），統一透過 `HookContext` 存取設定與生命週期。
 - **`app/`**：設定 App 與跨行程持久化核心（`PixelTweaksApp`、全行程單例 [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt)、單例 [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt)、Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt)、[`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt)、MVVM+UDF `presentation/` 與 Material 3 Compose `ui/`）。
@@ -84,15 +84,15 @@ PixelTweaks v1.4.0 採用清楚的三層式模組化架構：
 - **靜態作用域**：System Framework (`android`)、`com.android.systemui` 與 Pixel Launcher。
 
 ### 安裝步驟
-1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並下載 `pixel-tweaks-v1.4.0-debug.apk` / `pixel-tweaks-v1.4.0-release.apk`。
+1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.1-debug.apk` / `pixel-tweaks-v1.4.1-release.apk`。
 2. 安裝 APK 並在框架管理器中啟用 PixelTweaks。
 3. 開啟 **PixelTweaks** App 一次以完成 DE 設定初始化與消除 `STOPPED` 狀態。
 4. 重新啟動裝置。
 
 ## 📦 編譯與簽名說明
 
-### 1. GitHub Actions 手動編譯與本地編譯
-- **GitHub Actions 手動編譯**：切換至專案 **Actions -> Build PixelTweaks APKs -> Run workflow** 即可手動編譯並產出 Debug 與 Release APK。兩者皆使用專案共用的 [`debug.keystore`](debug.keystore) 簽名，確保**不同版本與每次 CI 編譯出來的 APK 皆具備完全相同的簽章指紋**，方便直接覆蓋測試。
+### 1. GitHub Actions 手動編譯與自動發布 Release
+- **GitHub Actions 手動編譯與發布**：切換至專案 **Actions -> Build PixelTweaks APKs -> Run workflow** 即可手動編譯並產出 Debug 與 Release APK，建置完成後會自動發布或更新對應版號的 GitHub Release（附上英文 ChangeLogs 與兩版 APK）。兩者皆使用專案共用的 [`debug.keystore`](debug.keystore) 簽名，確保**不同版本與每次 CI 編譯出來的 APK 皆具備完全相同的簽章指紋**，方便直接覆蓋測試。
 - **Windows 批次檔**：雙擊 **`Build_APKs.bat`**。
 - **終端機指令**：
   ```bash

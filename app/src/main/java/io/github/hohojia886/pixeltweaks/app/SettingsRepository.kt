@@ -2,6 +2,7 @@ package io.github.hohojia886.pixeltweaks.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.UserManager
 import androidx.core.content.edit
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceDefaults
@@ -15,15 +16,18 @@ import io.github.libxposed.service.XposedService
  * Process-wide data repository handling dual Credential-Encrypted (CE) and Device-Protected (DE)
  * persistence, monotonic revision tracking, `RemotePreferences` syncing via [XposedServiceHolder],
  * and cross-process IPC broadcasts via [BroadcastSender].
+ *
+ * All CE accesses are strictly gated behind [UserManager.isUserUnlocked] and defensive catches so
+ * Direct Boot startups (`PixelTweaksApp`, `RemotePrefProvider`, `ACTION_LOCKED_BOOT_COMPLETED`)
+ * never crash with `IllegalStateException` before first user unlock.
  */
 class SettingsRepository internal constructor(
     private val context: Context,
     registerServiceHook: Boolean = true,
 ) {
 
-    private val cePrefs: SharedPreferences by lazy {
-        context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
-    }
+    @Volatile private var cachedCePrefs: SharedPreferences? = null
+    @Volatile private var ceReconciledAfterUnlock: Boolean = false
 
     private val dePrefs: SharedPreferences by lazy {
         val deContext = context.createDeviceProtectedStorageContext()
@@ -59,7 +63,7 @@ class SettingsRepository internal constructor(
                 if (!dePrefs.contains(PreferenceKeys.PREFS_REVISION)) {
                     val rev = nextRevision()
                     dePrefs.edit(commit = true) { putLong(PreferenceKeys.PREFS_REVISION, rev) }
-                    cePrefs.edit(commit = true) { putLong(PreferenceKeys.PREFS_REVISION, rev) }
+                    getCePrefsOrNull()?.edit(commit = true) { putLong(PreferenceKeys.PREFS_REVISION, rev) }
                     edit.putLong(PreferenceKeys.PREFS_REVISION, rev)
                 }
                 edit.commit()
@@ -70,11 +74,89 @@ class SettingsRepository internal constructor(
     }
 
     /**
-     * Loads the initial settings state from DE preferences into [SettingsUiState].
+     * Reconciles DE and CE storage once the user has unlocked Credential-Encrypted storage.
+     * Safe to invoke during Direct Boot (no-ops cleanly while user storage remains locked).
+     */
+    fun reconcileCeStorageIfUnlocked() {
+        synchronized(writeLock) {
+            if (ceReconciledAfterUnlock) return
+            val ce = getCePrefsOrNull() ?: return
+
+            if (!ce.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC) &&
+                !dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)
+            ) {
+                savePreferences(PreferenceDefaults.SEED_DEFAULTS)
+                ceReconciledAfterUnlock = true
+                syncAll()
+                return
+            }
+
+            val deMissing = linkedMapOf<String, Any>()
+            val ceMissing = linkedMapOf<String, Any>()
+
+            ce.all.forEach { (k, v) ->
+                if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !dePrefs.contains(k)) {
+                    deMissing[k] = v
+                }
+            }
+            dePrefs.all.forEach { (k, v) ->
+                if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !ce.contains(k)) {
+                    ceMissing[k] = v
+                }
+            }
+
+            val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+            val ceRev = ce.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+            val hasBothRevisions = dePrefs.contains(PreferenceKeys.PREFS_REVISION) &&
+                ce.contains(PreferenceKeys.PREFS_REVISION)
+            val effectiveRev = if (hasBothRevisions) maxOf(deRev, ceRev) else nextRevision()
+            val deNewerThanCe = deRev > ceRev
+
+            if (deMissing.isNotEmpty() ||
+                deRev != effectiveRev ||
+                !dePrefs.contains(PreferenceKeys.PREFS_REVISION) ||
+                dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)
+            ) {
+                dePrefs.edit(commit = true) {
+                    deMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                    remove(LEGACY_QS_DATA_FIX_KEY)
+                    putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+                }
+            }
+
+            if (ceMissing.isNotEmpty() ||
+                deNewerThanCe ||
+                ceRev != effectiveRev ||
+                !ce.contains(PreferenceKeys.PREFS_REVISION) ||
+                ce.contains(LEGACY_QS_DATA_FIX_KEY)
+            ) {
+                ce.edit(commit = true) {
+                    if (deNewerThanCe) {
+                        dePrefs.all.forEach { (k, v) ->
+                            if (v != null && k != LEGACY_QS_DATA_FIX_KEY) {
+                                writeIntoEditor(this, k, v)
+                            }
+                        }
+                    } else {
+                        ceMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                    }
+                    remove(LEGACY_QS_DATA_FIX_KEY)
+                    putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+                }
+            }
+
+            ceReconciledAfterUnlock = true
+        }
+    }
+
+    /**
+     * Loads the initial settings state from DE preferences into [SettingsUiState], reconciling CE
+     * storage beforehand if the user is already unlocked.
      *
      * @return Populated immutable [SettingsUiState] containing current preference values.
      */
     fun loadInitialState(): SettingsUiState {
+        reconcileCeStorageIfUnlocked()
         return SettingsUiState(
             currentLanguageTag = dePrefs.getString(PreferenceKeys.APP_LANGUAGE, PreferenceDefaults.defaultString(PreferenceKeys.APP_LANGUAGE)) ?: "",
             enableBatteryInfo = dePrefs.getBoolean(PreferenceKeys.ENABLE_BATTERY_INFO, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_BATTERY_INFO)),
@@ -109,8 +191,8 @@ class SettingsRepository internal constructor(
     }
 
     /**
-     * Persists a single preference [key]/[value] atomically to CE, DE, and bound `RemotePreferences`,
-     * bumping the monotonic `_prefs_revision` token.
+     * Persists a single preference [key]/[value] atomically to DE, CE (when unlocked), and bound
+     * `RemotePreferences`, bumping the monotonic `_prefs_revision` token.
      *
      * @param key Setting key identifier defined in [PreferenceKeys].
      * @param value Primitive value (`Boolean`, `Int`, `Float`, `Long`, `String`) to persist.
@@ -121,7 +203,7 @@ class SettingsRepository internal constructor(
 
     /**
      * Persists multiple preference entries atomically in a single commit per storage layer
-     * while advancing `_prefs_revision`.
+     * while advancing `_prefs_revision`. Writes cleanly to DE only when CE is locked.
      *
      * @param entries Map of [PreferenceKeys] to primitive values.
      */
@@ -129,17 +211,23 @@ class SettingsRepository internal constructor(
         if (entries.isEmpty()) return
         synchronized(writeLock) {
             val rev = nextRevision()
-            val ceEdit = cePrefs.edit()
-            val deEdit = dePrefs.edit()
+            val ce = getCePrefsOrNull()
 
-            entries.forEach { (k, v) ->
-                writeIntoEditor(ceEdit, k, v)
-                writeIntoEditor(deEdit, k, v)
-            }
-            ceEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
+            val deEdit = dePrefs.edit()
+            entries.forEach { (k, v) -> writeIntoEditor(deEdit, k, v) }
             deEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
-            ceEdit.commit()
             deEdit.commit()
+
+            if (ce != null) {
+                runCatching {
+                    val ceEdit = ce.edit()
+                    entries.forEach { (k, v) -> writeIntoEditor(ceEdit, k, v) }
+                    ceEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
+                    ceEdit.commit()
+                }.onFailure { e ->
+                    Logger.e(TAG, "Error", "Failed writing preferences to CE storage", e)
+                }
+            }
 
             runCatching {
                 val remotePrefs = XposedServiceHolder.currentService?.getRemotePreferences(IpcContract.PREF_NAME)
@@ -204,53 +292,53 @@ class SettingsRepository internal constructor(
 
     private fun initDefaultsIfNeeded() {
         synchronized(writeLock) {
-            if (!cePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC) && !dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)) {
-                savePreferences(PreferenceDefaults.SEED_DEFAULTS)
+            val ce = getCePrefsOrNull()
+            if (ce == null) {
+                // Direct Boot (locked): never touch CE storage; seed/normalize DE storage only.
+                if (!dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)) {
+                    savePreferences(PreferenceDefaults.SEED_DEFAULTS)
+                } else {
+                    val needsRevision = !dePrefs.contains(PreferenceKeys.PREFS_REVISION)
+                    if (needsRevision || dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)) {
+                        val rev = if (needsRevision) nextRevision() else currentRevision()
+                        dePrefs.edit(commit = true) {
+                            remove(LEGACY_QS_DATA_FIX_KEY)
+                            if (needsRevision) putLong(PreferenceKeys.PREFS_REVISION, rev)
+                        }
+                    }
+                }
                 syncAll()
-            } else {
-                val ceMissing = linkedMapOf<String, Any>()
-                val deMissing = linkedMapOf<String, Any>()
-
-                cePrefs.all.forEach { (k, v) ->
-                    if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !dePrefs.contains(k)) {
-                        deMissing[k] = v
-                    }
-                }
-                dePrefs.all.forEach { (k, v) ->
-                    if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !cePrefs.contains(k)) {
-                        ceMissing[k] = v
-                    }
-                }
-
-                // Backfill newly introduced preference keys and clean removed legacy keys if absent
-                val needsRevision = !dePrefs.contains(PreferenceKeys.PREFS_REVISION)
-                val rev = if (needsRevision) nextRevision() else currentRevision()
-
-                if (deMissing.isNotEmpty() || needsRevision || dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)) {
-                    dePrefs.edit(commit = true) {
-                        deMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
-                        remove(LEGACY_QS_DATA_FIX_KEY)
-                        if (needsRevision) putLong(PreferenceKeys.PREFS_REVISION, rev)
-                    }
-                }
-                if (ceMissing.isNotEmpty() || needsRevision || cePrefs.contains(LEGACY_QS_DATA_FIX_KEY)) {
-                    cePrefs.edit(commit = true) {
-                        ceMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
-                        remove(LEGACY_QS_DATA_FIX_KEY)
-                        if (needsRevision) putLong(PreferenceKeys.PREFS_REVISION, rev)
-                    }
-                }
-
-                syncAll()
+                return
             }
+
+            reconcileCeStorageIfUnlocked()
+            syncAll()
         }
     }
 
+    private fun isUserUnlocked(): Boolean {
+        return runCatching {
+            val um = context.getSystemService(UserManager::class.java)
+            um?.isUserUnlocked ?: true
+        }.onFailure { e ->
+            Logger.d(TAG, "Probe", "Unable to query UserManager.isUserUnlocked: ${e.message}")
+        }.getOrDefault(false)
+    }
+
+    private fun getCePrefsOrNull(): SharedPreferences? {
+        cachedCePrefs?.let { return it }
+        if (!isUserUnlocked()) return null
+        return runCatching {
+            context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        }.onFailure { e ->
+            Logger.d(TAG, "Probe", "CE SharedPreferences unavailable yet: ${e.message}")
+        }.getOrNull()?.also { cachedCePrefs = it }
+    }
+
     private fun nextRevision(): Long {
-        val current = maxOf(
-            dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L),
-            cePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L),
-        )
+        val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+        val ceRev = getCePrefsOrNull()?.getLong(PreferenceKeys.PREFS_REVISION, 0L) ?: 0L
+        val current = maxOf(deRev, ceRev)
         return maxOf(current + 1L, System.currentTimeMillis())
     }
 

@@ -1,3 +1,10 @@
+### v1.4.1
+- 🐞 **修復重開機一解鎖即閃退錯誤（Direct Boot Crash）**：修正裝置處於未解鎖狀態（Direct Boot）啟動 `PixelTweaksApp` 或 `BootReceiver` 時，因 `SettingsRepository` 誤存取尚未解密的 CE 儲存空間導致的「Pixel Tweaks keeps stopping」崩潰。全面以 `UserManager.isUserUnlocked` 防護 CE 讀寫、鎖屏期間 100% 僅讀寫 DE 與 `RemotePreferences`，並於解鎖後自動補齊 DE ↔ CE 同步與加入啟動/接收器防禦保護。
+- 🛡️ **重寫「隱藏 VPN 圖示」功能（開關即時生效 ＋ 徹底杜絕誤殺 AdGuard）**：
+  - **切換即刻生效（免重開網路或重開機）**：接入與電量百分比相同的 `ComposeRecompositionBridge`（於 Android 17 CP3A/CP4A 的 `SystemStatusIconsViewModelImpl` 多層 `iconViewModels` / `$$ExternalSyntheticLambda` / `DerivedSnapshotState` 與 `VpnIconViewModel` 中訂閱並主動觸發重組），並淘汰破壞性的 `removeAllIconsForSlot`，改為可逆的顯隱控制，開關切換瞬間立即顯示或隱藏。
+  - **徹底解決 Google VPN 自動連線與 AdGuard 衝突時圖示一起消失問題**：完整移除 `NotificationIconContainer`、`PhoneStatusBarView` / `KeyguardStatusBarView` 全樹掃描與任何 `contentDescription` / `StatusBarNotification` 模糊字串比對，將目標嚴格限定為非通知圖示（`getNotification() == null`）且系統 Slot 精確符合系統 VPN 的元件，從根本消除誤隱藏第三方 VPN 通知圖示的可能。
+- 🚀 **GitHub Actions 自動發布 Release**：升級 `.github/workflows/build.yml`（新增 `contents: write` 權限與動態版號解析），於手動執行建置後自動建立或更新 `v<版號>` Release，同時上傳兩版同簽章 APK 並自動擷取 `ChangeLogs.md` 英文更新日誌與 SHA-256 校驗資訊。
+
 ### v1.4.0
 - 🏗️ **三層式架構全面重整（`core/` + `features/` + `app/`）**：將舊版 `v1.3.4` 備份至 `legacy-v1.3` 分支，並於 `main` 建立清楚分離的核心基礎層、領域功能層（`FeatureHook`）與配套 App 層，便於後續功能擴充與維護。
 - 🔄 **徹底修復 Hook 生命週期與跨框架設定讀寫失聯問題**：
