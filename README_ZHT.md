@@ -120,5 +120,6 @@ PixelTweaks 採用清楚的三層式模組化架構：
 ## 📚 相關專案與致謝
 
 - **靈感來源**：部分早期構想啟發自 [PixelXpert](https://github.com/siavash79/PixelXpert)。
+- **架構構想啟發**：`FeatureHealthGuard` 單一功能故障隔離構想啟發自 [PixelInjector](https://github.com/hxreborn/PixelInjector) 的 `CrashGuard` 設計。
 - **相關專案**：[DialerTweaks](https://github.com/hohojia886/DialerTweaks)
 - **感謝**：Android Team、@topjohnwu、@rovo89、LSPosed Team、Vector Team。

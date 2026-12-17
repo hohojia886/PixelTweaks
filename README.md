@@ -118,5 +118,6 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 ## 📚 Credits & Acknowledgments
 
 - **Inspiration**: Initial concept inspiration from [PixelXpert](https://github.com/siavash79/PixelXpert).
+- **Architecture Reference**: Per-feature runtime fault-isolation concept for `FeatureHealthGuard` inspired by `CrashGuard` in [PixelInjector](https://github.com/hxreborn/PixelInjector).
 - **Related Projects**: [DialerTweaks](https://github.com/hohojia886/DialerTweaks)
 - **Thanks**: Android Team, @topjohnwu, @rovo89, LSPosed Team, and Vector Team.
