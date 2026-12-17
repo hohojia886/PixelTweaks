@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**版本：** v1.4.1  
+**版本：** v1.4.2  
 **目標：** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 專為 Google Pixel 裝置量身打造的高效能專業 Xposed 模組。
@@ -30,44 +30,44 @@
   <em>(點擊任意圖片檢視原始大小)</em>
 </p>
 
-## ✨ 功能特點 (v1.4.1)
+## ✨ 功能特點 (v1.4.2)
 
 ### 📶 狀態列 (Status Bar)
-- **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩與充電脈衝漸層。
-- **前鏡頭環形電量光環**：圍繞前置鏡頭挖孔（`DisplayCutout`）的動態電量光環，支援電量色彩切換、解鎖 3 秒霓虹外發光、低電量 (<10%) 每分鐘呼吸脈動、充電 3 秒 HSV 彩虹漸層、省電模式橘色連動（`#FF9500`）、平滑旋轉、半徑/粗細微調滑桿與「僅在充電時顯示」。
-- **網路流量指示器**：狀態列即時上下傳網速監控，支援隨狀態列主題自動調整色彩，並可自訂刷新間隔、字體大小與自動隱藏門檻。
+- **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩、受開關門檻保護的充電脈衝漸層與快取資源查找。
+- **前鏡頭環形電量光環**：硬體加速繪製圍繞前置鏡頭挖孔的動態電量光環（自 `onApplyWindowInsets` 快取 `DisplayCutout` 幾何），支援電量色彩切換、解鎖 3 秒霓虹外發光、低電量 (<10%) 每分鐘呼吸脈動、充電 3 秒 HSV 彩虹漸層、省電模式橘色連動（`#FF9500`）、統一 33ms LTPO 節拍器（API 35+ 提示 `30f`）、半徑/粗細微調滑桿、「僅在充電時顯示」與橫向模式自動隱藏暫停。
+- **網路流量指示器**：狀態列即時上下傳網速監控（支援 `B`/`K`/`M`/`G` 單位），搭載等寬數字（`tnum`）寬度快取（免每秒 `requestLayout()`）、`ConnectivityManager` 離線暫停、鎖屏暫停與解鎖秒恢復，並可自訂刷新間隔、字體大小與自動隱藏門檻。
 - **隱藏 VPN 圖示**：隱藏狀態列常駐系統 VPN 鑰匙圖示，整合 Android 17 Compose 管線（`SystemStatusIconsViewModelImpl` + `VpnIconViewModel` 搭配 `ComposeRecompositionBridge` 即時切換）與傳統控制器，且嚴格排除第三方通知圖示（不會誤隱 AdGuard）。
 
 ### 🧩 介面與快捷設定 (Interface & Quick Settings)
-- **清除全部按鈕**：在 Pixel Launcher 近期任務（Recents）畫面新增原生風格（或平板懸浮膠囊）的「清除全部」按鈕。
+- **清除全部按鈕**：在 Pixel Launcher 近期任務（Recents）畫面新增原生風格（或平板懸浮膠囊）的「清除全部」按鈕，支援多視窗 `WeakReference` 追蹤與資源快取。
 - **強制關閉 Wi-Fi**：繞過「暫停 Wi-Fi」機制，切換關閉時立即執行完全關閉（`setWifiEnabled(false)`）。
-- **Tablet 模式**：動態計算並切換全系統平板版型密度（`sw >= 600dp`）。
+- **Tablet 模式**：透過 `maximumWindowMetrics` 動態計算並切換全系統平板版型密度（`sw >= 600dp`）。
 
 ### 🎨 手勢與互動 (Gestures & Interactions)
-- **桌面雙擊熄屏**：在 Pixel Launcher 桌面空白處雙擊熄屏。
-- **鎖定畫面雙擊熄屏**：在鎖定畫面雙擊熄屏（具輸入密碼與防誤觸保護）。
-- **狀態列雙擊熄屏**：在狀態列雙擊熄屏（具喚醒防誤觸保護）。
+- **桌面雙擊熄屏**：在 Pixel Launcher 桌面空白處雙擊熄屏（滑動或縮放自動取消點擊緩衝）。
+- **鎖定畫面雙擊熄屏**：在鎖定畫面雙擊熄屏（具即時 Bouncer 查詢、輸入密碼與防誤觸保護）。
+- **狀態列雙擊熄屏**：在狀態列雙擊熄屏（具拖曳與喚醒防誤觸保護）。
 
 ### 🛡️ 系統與安全 (System & Security)
-- **解除截圖限制**：強制在受限制的應用程式與視窗中啟用截圖與螢幕錄影。
-- **輕鬆解鎖 (Easy Unlock)**：輸入的 PIN 碼長度符合已學習模式時自動確認解鎖（具 DE 儲存同步與密碼防誤學保護），可選是否於重開機後首次即 bypass 限制。
-- **允許應用降級**：在不遺失資料的前提下覆蓋安裝較舊版本的 APK（3 分鐘自動重設）。
-- **繞過簽名驗證**：嚴格限縮於安裝驗證流程的簽章繞過，允許在 Debug 與 Release 不同簽名之間無縫覆蓋安裝（3 分鐘自動重設）。
+- **解除截圖限制**：強制在受限制的應用程式（`SurfaceControl.Builder`）與 `system_server`（`WindowManagerService` 與短路 `WindowState#isSecureLocked`）中啟用截圖與螢幕錄影。
+- **輕鬆解鎖 (Easy Unlock)**：輸入的 PIN 碼長度符合已學習模式時自動確認解鎖（具 `isPin()` 驗證、背景非同步 DE 儲存寫入與類型／範圍檢查保護），可選是否於重開機後首次即 bypass 限制。
+- **允許應用降級**：在不遺失資料的前提下覆蓋安裝較舊版本的 APK（採用單調時鐘 3 分鐘自動重設）。
+- **繞過簽名驗證**：閒置零開銷且限縮於安裝驗證流程的簽章繞過（支援單調時鐘 3 分鐘逾時追蹤與會話清理），允許在 Debug 與 Release 不同簽名之間無縫覆蓋安裝。
 
 ### 🔋 電池資訊 (Battery Info)
-- **顯示電池資訊**：讀取並每 2 秒即時刷新 18 項硬體電池與健康度指標（瓦數、電壓、電流、循環次數、額定與預估容量健康度、溫度、內阻、出廠日期與年齡、序號及充電上限等，**需 Root 權限**）。
+- **顯示電池資訊**：讀取並於前景螢幕亮起時每 2 秒即時刷新 18 項硬體電池與健康度指標（採用零 `cat` 分支的 shell built-in 迴圈與 3 秒逾時 `ProcessBuilder`，**需 Root 權限**）。
 
 ### 🐞 除錯日誌 (Debug Build 限定)
-- **啟用主日誌與分類開關**：標準化 `PXTK_` 日誌系統，支援 `Security`、`Interface`、`Gestures` 與 `QuickSettings` 獨立過濾。
+- **啟用主日誌與分類開關**：標準化 `PXTK_` 零配置延遲（Lazy Lambda）日誌系統，支援 `Security`、`Interface`、`Gestures` 與 `QuickSettings` 獨立過濾。
 
 ### 🌐 其他 (Others)
 - **多國語系切換**：支援 Android 13+ 原生 Per-App Language 切換（含繁中、簡中、英、日、韓等 18 國語系）。
 - **系統版本號**：顯示目前系統 `Build.DISPLAY` 版本號。
 
-## 🏗️ 專案架構 (v1.4.1)
+## 🏗️ 專案架構 (v1.4.2)
 
 PixelTweaks 採用清楚的三層式模組化架構：
-- **`core/`**：Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、四重冪等 Context 生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + DE `_prefs_revision` 版本對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、[`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt) 及共用 UI/系統工具（`core/ui/`）。
+- **`core/`**：Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、四重冪等 Context 生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、SystemUI 統一事件匯流排（[`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + DE `_prefs_revision` 版本對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、延遲格式化 [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt) 及共用 UI/系統工具（`core/ui/`）。
 - **`features/`**：各領域獨立 `FeatureHook` 實作（`battery/`、`statusbar/`、`launcher/`、`gestures/`、`quicksettings/`、`security/`），統一透過 `HookContext` 存取設定與生命週期。
 - **`app/`**：設定 App 與跨行程持久化核心（`PixelTweaksApp`、全行程單例 [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt)、單例 [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt)、Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt)、[`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt)、MVVM+UDF `presentation/` 與 Material 3 Compose `ui/`）。
 
@@ -84,7 +84,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
 - **靜態作用域**：System Framework (`android`)、`com.android.systemui` 與 Pixel Launcher。
 
 ### 安裝步驟
-1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.1-debug.apk` / `pixel-tweaks-v1.4.1-release.apk`。
+1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.2-debug.apk` / `pixel-tweaks-v1.4.2-release.apk`。
 2. 安裝 APK 並在框架管理器中啟用 PixelTweaks。
 3. 開啟 **PixelTweaks** App 一次以完成 DE 設定初始化與消除 `STOPPED` 狀態。
 4. 重新啟動裝置。
@@ -98,7 +98,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
   ```bash
   ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
   ```
-  編譯輸出位於 `app/build/outputs/apk/`。
+  產出檔案位於 `app/build/outputs/apk/`。
 
 ### 2. 本地個人簽名自動偵測（受 `.gitignore` 保護不上傳）
 `app/keystore/`、`*.jks`、`*.keystore` 與 `local.properties` 皆已被 `.gitignore` 嚴格排除，絕不會意外提交至 GitHub。

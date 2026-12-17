@@ -13,7 +13,6 @@ import io.github.hohojia886.pixeltweaks.features.security.EasyUnlockHook
 import io.github.hohojia886.pixeltweaks.features.security.PackageManagerHook
 import io.github.hohojia886.pixeltweaks.features.security.ScreenshotAppFeature
 import io.github.hohojia886.pixeltweaks.features.security.ScreenshotServerFeature
-import io.github.hohojia886.pixeltweaks.features.security.ScreenshotSystemUiFeature
 import io.github.hohojia886.pixeltweaks.features.statusbar.HideVpnIconHook
 import io.github.hohojia886.pixeltweaks.features.statusbar.NetworkTrafficHook
 import io.github.libxposed.api.XposedModule
@@ -35,7 +34,6 @@ class XposedEntry : XposedModule() {
     private val features: List<FeatureHook> = listOf(
         PackageManagerHook,
         ScreenshotServerFeature,
-        ScreenshotSystemUiFeature,
         ScreenshotAppFeature,
         ClearAllButtonHook,
         DoubleTapToSleepHook,

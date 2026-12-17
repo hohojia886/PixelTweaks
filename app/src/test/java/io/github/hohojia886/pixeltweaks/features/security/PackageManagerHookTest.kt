@@ -127,4 +127,18 @@ class PackageManagerHookTest {
 
         PackageManagerHook.onHook(HookContext(module, classLoader, "android", isSystemServer = true))
     }
+
+    @Test
+    fun testIsFeatureActiveMonotonicPrefersMonotonicAnchorAndRejectsExpiredAnchor() {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5))
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        val futureWallTime = System.currentTimeMillis() + 999_999_999L
+
+        assertFalse(PackageManagerHook.isFeatureActiveMonotonic(false, futureWallTime, nowElapsed))
+        assertTrue(PackageManagerHook.isFeatureActiveMonotonic(true, futureWallTime, nowElapsed))
+
+        // Once monotonic elapsed exceeds 3-minute timeout, spoofed future wall clock still cannot keep it active.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(4))
+        assertFalse(PackageManagerHook.isFeatureActiveMonotonic(true, futureWallTime, nowElapsed))
+    }
 }

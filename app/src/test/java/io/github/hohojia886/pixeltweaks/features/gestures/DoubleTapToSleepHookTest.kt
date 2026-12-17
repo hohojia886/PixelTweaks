@@ -91,4 +91,12 @@ class DoubleTapToSleepHookTest {
         assertEquals("dispatchTouchEvent", DoubleTapToSleepHook.resolveStatusBarTouchMethod(FakeStatusBarDispatchOnly::class.java)?.name)
         assertNull(DoubleTapToSleepHook.resolveStatusBarTouchMethod(FakeAbstractStatusBar::class.java))
     }
+
+    @Test
+    fun testIsDragExceededDetectsMovementBeyondTouchSlop() {
+        assertFalse(DoubleTapToSleepHook.isDragExceeded(3f, 4f, 8f))
+        assertFalse(DoubleTapToSleepHook.isDragExceeded(0f, 8f, 8f))
+        assertTrue(DoubleTapToSleepHook.isDragExceeded(6f, 6f, 8f))
+        assertTrue(DoubleTapToSleepHook.isDragExceeded(15f, 0f, 8f))
+    }
 }

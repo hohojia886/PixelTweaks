@@ -45,4 +45,14 @@ class BatteryColorManagerTest {
     fun testGetPercentTextColorCriticalBatteryReturnsRed() {
         assertEquals(BatteryColorManager.COLOR_RED, BatteryColorManager.getPercentTextColor(false, false, 5, 0f, Color.WHITE))
     }
+
+    @Test
+    fun testRepeatedChargingHueCallsProduceExactHsvColorsWithoutCrossPollution() {
+        val hues = listOf(0f, 45f, 120f, 210f, 359f)
+        for (hue in hues) {
+            val expected = Color.HSVToColor(floatArrayOf(hue, 0.85f, 1.0f))
+            assertEquals(expected, BatteryColorManager.getRingColor(true, false, 50, hue))
+            assertEquals(expected, BatteryColorManager.getPercentTextColor(true, false, 50, hue, Color.BLACK))
+        }
+    }
 }

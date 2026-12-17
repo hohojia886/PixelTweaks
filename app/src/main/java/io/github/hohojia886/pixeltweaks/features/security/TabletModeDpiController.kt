@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Display
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.ui.DensityUtils
 import java.lang.reflect.Method
 
 /**
@@ -53,6 +54,18 @@ internal object TabletModeDpiController {
         updateSystemServerDensity(context, action)
     }
 
+    /** Computes target tablet DPI from maximum physical display metrics with displayMetrics fallback. */
+    internal fun computeTargetTabletDpi(context: Context): Int {
+        val realMinPx = DensityUtils.getRealMinPx(context)
+        val minPx = if (realMinPx > 0) {
+            realMinPx
+        } else {
+            val dm = context.resources.displayMetrics
+            minOf(dm.widthPixels, dm.heightPixels)
+        }
+        return DensityUtils.calculateTabletDpi(minPx)
+    }
+
     private fun getIWindowManager(): Any? {
         if (cachedWms != null) return cachedWms
         return runCatching {
@@ -74,9 +87,7 @@ internal object TabletModeDpiController {
             val wms = getIWindowManager()
             if (wms != null) {
                 if (enabled) {
-                    val dm = context.resources.displayMetrics
-                    val minPx = minOf(dm.widthPixels, dm.heightPixels)
-                    val targetDpi = (minPx * 160) / 600
+                    val targetDpi = computeTargetTabletDpi(context)
                     if (cachedSetDpiMethod == null) {
                         cachedSetDpiMethod = wms.javaClass.methods.firstOrNull { it.name == "setForcedDisplayDensityForUser" }
                     }
@@ -100,9 +111,7 @@ internal object TabletModeDpiController {
             }
 
             if (enabled) {
-                val dm = context.resources.displayMetrics
-                val minPx = minOf(dm.widthPixels, dm.heightPixels)
-                val targetDpi = (minPx * 160) / 600
+                val targetDpi = computeTargetTabletDpi(context)
                 Settings.Secure.putInt(context.contentResolver, "display_density_forced", targetDpi)
                 appliedTabletMode = true
                 Logger.i(TAG, "Active", "Fallback: Set display_density_forced = $targetDpi")

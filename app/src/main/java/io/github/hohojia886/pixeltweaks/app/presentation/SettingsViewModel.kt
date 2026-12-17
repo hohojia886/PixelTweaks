@@ -38,6 +38,14 @@ class SettingsViewModel(
 
     private var batteryJob: Job? = null
     private var securityTimerJob: Job? = null
+    @Volatile internal var isForeground: Boolean = false
+        private set
+
+    internal val isSecurityTimerRunningForTest: Boolean
+        get() = securityTimerJob?.isActive == true
+
+    internal val isBatteryPollingRunningForTest: Boolean
+        get() = batteryJob?.isActive == true
 
     init {
         val currentLocales = AppCompatDelegate.getApplicationLocales()
@@ -68,7 +76,7 @@ class SettingsViewModel(
             is SettingsEvent.ToggleBatteryInfo -> {
                 _uiState.update { it.copy(enableBatteryInfo = event.enabled) }
                 repository.savePreference(PreferenceKeys.ENABLE_BATTERY_INFO, event.enabled)
-                if (event.enabled) startBatteryAutoRefresh() else stopBatteryAutoRefresh()
+                if (event.enabled && isForeground) startBatteryAutoRefresh() else stopBatteryAutoRefresh()
             }
 
             is SettingsEvent.ToggleCameraEnergyRing -> {
@@ -90,18 +98,22 @@ class SettingsViewModel(
             }
 
             is SettingsEvent.ChangeRingRadiusOffset -> {
+                if (_uiState.value.ringRadiusOffset == event.offset) return
                 _uiState.update { it.copy(ringRadiusOffset = event.offset) }
                 repository.savePreference(PreferenceKeys.RING_RADIUS_OFFSET, event.offset)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.RING_RADIUS_OFFSET, event.offset)
             }
 
             is SettingsEvent.ChangeRingStrokeWidth -> {
+                if (_uiState.value.ringStrokeWidth == event.width) return
                 _uiState.update { it.copy(ringStrokeWidth = event.width) }
                 repository.savePreference(PreferenceKeys.RING_STROKE_WIDTH, event.width)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.RING_STROKE_WIDTH, event.width)
             }
 
-            is SettingsEvent.RefreshBatteryInfo -> fetchBatteryInfo()
+            is SettingsEvent.RefreshBatteryInfo -> {
+                viewModelScope.launch { fetchBatteryData() }
+            }
 
             is SettingsEvent.ToggleUnrestrictedScreenshots -> {
                 _uiState.update { it.copy(unrestrictedScreenshots = event.enabled) }
@@ -134,19 +146,31 @@ class SettingsViewModel(
             }
 
             is SettingsEvent.ToggleAllowDowngrade -> {
-                _uiState.update { it.copy(allowDowngrade = event.enabled) }
+                _uiState.update {
+                    it.copy(
+                        allowDowngrade = event.enabled,
+                        allowDowngradeTimer = if (event.enabled) it.allowDowngradeTimer else null,
+                    )
+                }
                 val payload = linkedMapOf<String, Any>(PreferenceKeys.ALLOW_DOWNGRADE to event.enabled)
                 payload[PreferenceKeys.DOWNGRADE_TIMESTAMP] = if (event.enabled) System.currentTimeMillis() else 0L
                 repository.savePreferences(payload)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.ALLOW_DOWNGRADE, event.enabled)
+                syncSecurityTimersState()
             }
 
             is SettingsEvent.ToggleBypassSignature -> {
-                _uiState.update { it.copy(bypassSignature = event.enabled) }
+                _uiState.update {
+                    it.copy(
+                        bypassSignature = event.enabled,
+                        bypassSignatureTimer = if (event.enabled) it.bypassSignatureTimer else null,
+                    )
+                }
                 val payload = linkedMapOf<String, Any>(PreferenceKeys.BYPASS_SIGNATURE to event.enabled)
                 payload[PreferenceKeys.SIGNATURE_TIMESTAMP] = if (event.enabled) System.currentTimeMillis() else 0L
                 repository.savePreferences(payload)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.BYPASS_SIGNATURE, event.enabled)
+                syncSecurityTimersState()
             }
 
             is SettingsEvent.ToggleClearAll -> {
@@ -181,18 +205,21 @@ class SettingsViewModel(
             }
 
             is SettingsEvent.ChangeTrafficInterval -> {
+                if (_uiState.value.trafficInterval == event.interval) return
                 _uiState.update { it.copy(trafficInterval = event.interval) }
                 repository.savePreference(PreferenceKeys.NETWORK_TRAFFIC_INTERVAL, event.interval)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.NETWORK_TRAFFIC_INTERVAL, event.interval)
             }
 
             is SettingsEvent.ChangeTrafficFontSize -> {
+                if (_uiState.value.trafficFontSize == event.size) return
                 _uiState.update { it.copy(trafficFontSize = event.size) }
                 repository.savePreference(PreferenceKeys.NETWORK_TRAFFIC_FONT_SIZE, event.size)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.NETWORK_TRAFFIC_FONT_SIZE, event.size)
             }
 
             is SettingsEvent.ChangeTrafficThreshold -> {
+                if (_uiState.value.trafficThreshold == event.threshold) return
                 _uiState.update { it.copy(trafficThreshold = event.threshold) }
                 repository.savePreference(PreferenceKeys.NETWORK_TRAFFIC_THRESHOLD, event.threshold)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.NETWORK_TRAFFIC_THRESHOLD, event.threshold)
@@ -253,36 +280,46 @@ class SettingsViewModel(
             }
 
             is SettingsEvent.OnResume -> {
+                isForeground = true
                 startBatteryAutoRefresh()
-                startSecurityTimers()
-                repository.syncAll()
+                syncSecurityTimersState()
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.syncAll()
+                }
             }
 
             is SettingsEvent.OnPause -> {
+                isForeground = false
                 stopBatteryAutoRefresh()
                 stopSecurityTimers()
-                repository.syncAll()
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.syncAll()
+                }
             }
 
             is SettingsEvent.OnScreenOff -> {
                 Logger.i("Battery", "Active", "Screen OFF -> Pausing battery auto-refresh")
                 stopBatteryAutoRefresh()
+                stopSecurityTimers()
             }
 
             is SettingsEvent.OnScreenOn -> {
-                Logger.i("Battery", "Active", "Screen ON -> Resuming battery auto-refresh")
-                startBatteryAutoRefresh()
+                if (isForeground) {
+                    Logger.i("Battery", "Active", "Screen ON -> Resuming battery auto-refresh")
+                    startBatteryAutoRefresh()
+                    syncSecurityTimersState()
+                }
             }
         }
     }
 
     private fun startBatteryAutoRefresh() {
-        if (!_uiState.value.enableBatteryInfo) return
+        if (!_uiState.value.enableBatteryInfo || !isForeground) return
         stopBatteryAutoRefresh()
 
         batteryJob = viewModelScope.launch {
             while (true) {
-                fetchBatteryInfo()
+                fetchBatteryData()
                 delay(batteryRefreshIntervalMs)
             }
         }
@@ -293,36 +330,46 @@ class SettingsViewModel(
         batteryJob = null
     }
 
-    private fun fetchBatteryInfo() {
-        viewModelScope.launch {
-            val data = withContext(Dispatchers.IO) {
-                BatteryUtils.fetchBatteryInfoWithRoot()
+    private suspend fun fetchBatteryData() {
+        val data = withContext(Dispatchers.IO) {
+            BatteryUtils.fetchBatteryInfoWithRoot()
+        }
+        _uiState.update {
+            it.copy(
+                batteryStatus = data.status,
+                batteryVoltageMv = data.voltageMv,
+                batteryCurrentMa = data.currentMa,
+                batteryPowerWatts = data.powerWatts,
+                batteryCurrentChargeMah = data.currentChargeMah,
+                batteryMaxChargeVoltageMv = data.maxChargeVoltageMv,
+                batteryMaxChargeCurrentMa = data.maxChargeCurrentMa,
+                batteryCycles = data.cycles,
+                batteryRated = data.ratedMah,
+                batteryEstimated = data.estMah,
+                batteryCalculatedHealth = data.calculatedHealthCap,
+                batteryHealthCapIndex = data.healthCapIndex,
+                batteryOverallHealth = data.overallHealth,
+                batteryTemp = data.tempCelsius,
+                batteryResistanceAvg = data.resAvgMilli,
+                batteryResistanceNow = data.resNowMilli,
+                batteryHealthImpIndex = data.healthImpIndex,
+                batterySerialNumber = data.serialNumber,
+                batteryFirstUsage = data.firstUsageDate,
+                batteryAge = data.batteryAge,
+                batteryAafvOffset = data.aafvMilli,
+            )
+        }
+    }
+
+    private fun syncSecurityTimersState() {
+        val state = _uiState.value
+        val needsTimer = isForeground && (state.allowDowngrade || state.bypassSignature)
+        if (needsTimer) {
+            if (securityTimerJob?.isActive != true) {
+                startSecurityTimers()
             }
-            _uiState.update {
-                it.copy(
-                    batteryStatus = data.status,
-                    batteryVoltageMv = data.voltageMv,
-                    batteryCurrentMa = data.currentMa,
-                    batteryPowerWatts = data.powerWatts,
-                    batteryCurrentChargeMah = data.currentChargeMah,
-                    batteryMaxChargeVoltageMv = data.maxChargeVoltageMv,
-                    batteryMaxChargeCurrentMa = data.maxChargeCurrentMa,
-                    batteryCycles = data.cycles,
-                    batteryRated = data.ratedMah,
-                    batteryEstimated = data.estMah,
-                    batteryCalculatedHealth = data.calculatedHealthCap,
-                    batteryHealthCapIndex = data.healthCapIndex,
-                    batteryOverallHealth = data.overallHealth,
-                    batteryTemp = data.tempCelsius,
-                    batteryResistanceAvg = data.resAvgMilli,
-                    batteryResistanceNow = data.resNowMilli,
-                    batteryHealthImpIndex = data.healthImpIndex,
-                    batterySerialNumber = data.serialNumber,
-                    batteryFirstUsage = data.firstUsageDate,
-                    batteryAge = data.batteryAge,
-                    batteryAafvOffset = data.aafvMilli,
-                )
-            }
+        } else {
+            stopSecurityTimers()
         }
     }
 
@@ -359,6 +406,12 @@ class SettingsViewModel(
                     }
                 } else if (currentState.bypassSignatureTimer != null) {
                     _uiState.update { it.copy(bypassSignatureTimer = null) }
+                }
+
+                val updated = _uiState.value
+                if (!updated.allowDowngrade && !updated.bypassSignature) {
+                    securityTimerJob = null
+                    break
                 }
 
                 delay(1000)

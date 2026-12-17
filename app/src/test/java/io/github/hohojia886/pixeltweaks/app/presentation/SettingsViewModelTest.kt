@@ -104,4 +104,33 @@ class SettingsViewModelTest {
         viewModel.onEvent(SettingsEvent.ChangeTrafficThreshold(5))
         assertEquals(5, viewModel.uiState.value.trafficThreshold)
     }
+
+    @Test
+    fun testBackgroundScreenOnDoesNotStartBatteryPollingAndIdleSecuritySkipsTimer() {
+        viewModel.onEvent(SettingsEvent.ToggleBatteryInfo(true))
+        // Before OnResume (not foreground), OnScreenOn must not start polling.
+        viewModel.onEvent(SettingsEvent.OnScreenOn)
+        assertFalse(viewModel.isForeground)
+        assertFalse(viewModel.isBatteryPollingRunningForTest)
+
+        // Resuming with inactive security switches must NOT spawn securityTimerJob.
+        viewModel.onEvent(SettingsEvent.OnResume)
+        assertTrue(viewModel.isForeground)
+        assertFalse(viewModel.isSecurityTimerRunningForTest)
+
+        // Enabling allowDowngrade while foreground starts timer; disabling stops it.
+        viewModel.onEvent(SettingsEvent.ToggleAllowDowngrade(true))
+        assertTrue(viewModel.isSecurityTimerRunningForTest)
+        viewModel.onEvent(SettingsEvent.ToggleAllowDowngrade(false))
+        assertFalse(viewModel.isSecurityTimerRunningForTest)
+
+        // Slider no-op with identical value leaves state untouched.
+        val currentOffset = viewModel.uiState.value.ringRadiusOffset
+        viewModel.onEvent(SettingsEvent.ChangeRingRadiusOffset(currentOffset))
+        assertEquals(currentOffset, viewModel.uiState.value.ringRadiusOffset)
+
+        viewModel.onEvent(SettingsEvent.OnPause)
+        assertFalse(viewModel.isForeground)
+        assertFalse(viewModel.isBatteryPollingRunningForTest)
+    }
 }

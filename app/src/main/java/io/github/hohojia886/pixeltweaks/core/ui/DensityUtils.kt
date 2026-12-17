@@ -17,7 +17,7 @@ object DensityUtils {
     fun getRealScreenBounds(context: Context): Pair<Int, Int> {
         val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             ?: return Pair(0, 0)
-        val bounds = windowManager.currentWindowMetrics.bounds
+        val bounds = windowManager.maximumWindowMetrics.bounds
         return Pair(bounds.width(), bounds.height())
     }
 

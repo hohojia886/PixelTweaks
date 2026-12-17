@@ -18,7 +18,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -50,6 +50,16 @@ internal class BatteryPercentViewInjector(
     internal val trackedPercentTextViews = Collections.synchronizedList(mutableListOf<WeakReference<TextView>>())
     internal val pendingPercentVisibilitySync = AtomicBoolean(false)
 
+    private var resIdsCached = false
+    private var cachedSystemIconsContainerId = 0
+    private var cachedSystemIconsId = 0
+    private var cachedEndSideContentId = 0
+    private var cachedEndSideContainerId = 0
+    private var cachedStatusIconAreaId = 0
+    private var cachedKeyguardHeaderId = 0
+    private var cachedClockId = 0
+    private var cachedIconPaddingId = 0
+
     /**
      * Hooks Status Bar and Keyguard container lifecycle methods to inject the percentage [TextView].
      *
@@ -71,7 +81,7 @@ internal class BatteryPercentViewInjector(
                 val targetMethods = listOf("onFinishInflate", "onViewAttached", "onViewCreated")
 
                 clazz.declaredMethods.filter { it.name in targetMethods }.forEach { method ->
-                    module.hookBefore(method) { chain ->
+                    module.hookAfter(method) { chain, _ ->
                         when (val targetObj = chain.thisObject) {
                             is ViewGroup -> injectTextViewToFarRight(targetObj)
                             else -> runCatching {
@@ -106,21 +116,16 @@ internal class BatteryPercentViewInjector(
             runCatching {
                 val context = rootGroup.context
                 val res = context.resources
+                ensureResourceIdsCached(res)
 
-                val systemIconsContainerId = res.getIdentifier("system_icons_container", "id", "com.android.systemui")
-                val systemIconsId = res.getIdentifier("system_icons", "id", "com.android.systemui")
-                val endSideContentId = res.getIdentifier("status_bar_end_side_content", "id", "com.android.systemui")
-                val endSideContainerId = res.getIdentifier("status_bar_end_side_container", "id", "com.android.systemui")
-                val statusIconAreaId = res.getIdentifier("status_icon_area", "id", "com.android.systemui")
-
-                val systemIconsContainer = if (systemIconsContainerId > 0) rootGroup.findViewById(systemIconsContainerId) as? ViewGroup else null
-                val systemIconsGroup = if (systemIconsId > 0) rootGroup.findViewById(systemIconsId) as? ViewGroup else null
-                val endSideContent = if (endSideContentId > 0) rootGroup.findViewById(endSideContentId) as? ViewGroup else null
-                val endSideContainer = if (endSideContainerId > 0) rootGroup.findViewById(endSideContainerId) as? ViewGroup else null
-                val statusIconArea = if (statusIconAreaId > 0) rootGroup.findViewById(statusIconAreaId) as? ViewGroup else null
+                val systemIconsContainer = if (cachedSystemIconsContainerId > 0) rootGroup.findViewById(cachedSystemIconsContainerId) as? ViewGroup else null
+                val systemIconsGroup = if (cachedSystemIconsId > 0) rootGroup.findViewById(cachedSystemIconsId) as? ViewGroup else null
+                val endSideContent = if (cachedEndSideContentId > 0) rootGroup.findViewById(cachedEndSideContentId) as? ViewGroup else null
+                val endSideContainer = if (cachedEndSideContainerId > 0) rootGroup.findViewById(cachedEndSideContainerId) as? ViewGroup else null
+                val statusIconArea = if (cachedStatusIconAreaId > 0) rootGroup.findViewById(cachedStatusIconAreaId) as? ViewGroup else null
 
                 val isKeyguard = rootGroup.javaClass.simpleName.contains("Keyguard", ignoreCase = true) ||
-                    rootGroup.id == res.getIdentifier("keyguard_header", "id", "com.android.systemui")
+                    (cachedKeyguardHeaderId > 0 && rootGroup.id == cachedKeyguardHeaderId)
 
                 val targetContainer = when {
                     isKeyguard && statusIconArea != null -> statusIconArea
@@ -138,7 +143,7 @@ internal class BatteryPercentViewInjector(
                     for (i in 0 until endSideContent.childCount) {
                         val child = endSideContent.getChildAt(i) ?: continue
                         val cName = child.javaClass.name
-                        if (cName.contains("LinearLayout") || child.id == systemIconsId) {
+                        if (cName.contains("LinearLayout") || (cachedSystemIconsId > 0 && child.id == cachedSystemIconsId)) {
                             if (child.visibility != View.VISIBLE || child.alpha != 1.0f) {
                                 child.visibility = View.VISIBLE
                                 child.alpha = 1.0f
@@ -189,8 +194,7 @@ internal class BatteryPercentViewInjector(
                     Logger.i(logTag, "Injection", "Injected right-side battery percent TextView into container: ${targetContainer.javaClass.simpleName}")
                 }
 
-                val clockId = res.getIdentifier("clock", "id", "com.android.systemui")
-                val clockView = (if (clockId > 0) rootGroup.findViewById(clockId) as? TextView else null)
+                val clockView = (if (cachedClockId > 0) rootGroup.findViewById(cachedClockId) as? TextView else null)
                     ?: findClockInGroup(rootGroup)
 
                 if (clockView != null) {
@@ -361,14 +365,26 @@ internal class BatteryPercentViewInjector(
         return null
     }
 
-    private fun getNativeIconPaddingPx(res: Resources, density: Float): Int {
-        val iconPaddingId = res.getIdentifier("status_bar_icon_drawing_padding", "dimen", "com.android.systemui")
+    private fun ensureResourceIdsCached(res: Resources) {
+        if (resIdsCached) return
+        val pkg = "com.android.systemui"
+        cachedSystemIconsContainerId = res.getIdentifier("system_icons_container", "id", pkg)
+        cachedSystemIconsId = res.getIdentifier("system_icons", "id", pkg)
+        cachedEndSideContentId = res.getIdentifier("status_bar_end_side_content", "id", pkg)
+        cachedEndSideContainerId = res.getIdentifier("status_bar_end_side_container", "id", pkg)
+        cachedStatusIconAreaId = res.getIdentifier("status_icon_area", "id", pkg)
+        cachedKeyguardHeaderId = res.getIdentifier("keyguard_header", "id", pkg)
+        cachedClockId = res.getIdentifier("clock", "id", pkg)
+        cachedIconPaddingId = res.getIdentifier("status_bar_icon_drawing_padding", "dimen", pkg)
             .takeIf { it > 0 }
-            ?: res.getIdentifier("signal_cluster_battery_padding", "dimen", "com.android.systemui")
-                .takeIf { it > 0 }
+            ?: res.getIdentifier("signal_cluster_battery_padding", "dimen", pkg)
+        resIdsCached = true
+    }
 
-        return if (iconPaddingId != null) {
-            runCatching { res.getDimensionPixelSize(iconPaddingId) }.getOrDefault((density * 6f).toInt())
+    private fun getNativeIconPaddingPx(res: Resources, density: Float): Int {
+        ensureResourceIdsCached(res)
+        return if (cachedIconPaddingId > 0) {
+            runCatching { res.getDimensionPixelSize(cachedIconPaddingId) }.getOrDefault((density * 6f).toInt())
         } else {
             (density * 6f).toInt()
         }

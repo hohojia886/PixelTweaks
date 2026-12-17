@@ -77,4 +77,39 @@ class EasyUnlockHookTest {
         assertFalse(EasyUnlockHook.isCredentialCheckSuccess(Any(), null, false))
         assertFalse(EasyUnlockHook.isCredentialCheckSuccess(Any(), -1, false))
     }
+
+    @Suppress("unused")
+    private class FakeCredential(private val pin: Boolean) {
+        fun isPin(): Boolean = pin
+    }
+
+    @Test
+    fun testShouldSpoofSixDigitPinRespectsUnlockAndRebootBypassPolicy() {
+        EasyUnlockHook.isEnabled = true
+        EasyUnlockHook.learnedPinLength = 6
+        EasyUnlockHook.isBypassActive = false
+        EasyUnlockHook.isFirstUnlockDone = false
+        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin())
+
+        EasyUnlockHook.isFirstUnlockDone = true
+        assertTrue(EasyUnlockHook.shouldSpoofSixDigitPin())
+
+        EasyUnlockHook.isFirstUnlockDone = false
+        EasyUnlockHook.isBypassActive = true
+        assertTrue(EasyUnlockHook.shouldSpoofSixDigitPin())
+
+        EasyUnlockHook.learnedPinLength = 4
+        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin())
+    }
+
+    @Test
+    fun testIsPinCredentialExcludesPatternsAndNonDigitPasswords() {
+        assertFalse(EasyUnlockHook.isPinCredential(null))
+        assertTrue(EasyUnlockHook.isPinCredential(FakeCredential(pin = true)))
+        assertFalse(EasyUnlockHook.isPinCredential(FakeCredential(pin = false)))
+        assertTrue(EasyUnlockHook.isPinCredential("123456"))
+        assertFalse(EasyUnlockHook.isPinCredential("password123"))
+        assertTrue(EasyUnlockHook.isPinCredential("0451".toByteArray()))
+        assertFalse(EasyUnlockHook.isPinCredential("ab12".toByteArray()))
+    }
 }

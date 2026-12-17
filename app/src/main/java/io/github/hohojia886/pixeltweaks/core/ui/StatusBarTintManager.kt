@@ -9,7 +9,6 @@ import android.widget.TextView
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
 import io.github.libxposed.api.XposedModule
-import java.util.Collections
 
 /**
  * Centralized helper for status bar theme tint interception and dispatching.
@@ -24,7 +23,7 @@ object StatusBarTintManager {
     val currentTint: Int get() = _currentTint
     @Volatile private var isHooked = false
 
-    private val listeners = Collections.synchronizedList(mutableListOf<(tint: Int) -> Unit>())
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(tint: Int) -> Unit>()
     private val uiHandler = Handler(Looper.getMainLooper())
 
     /**
@@ -93,7 +92,9 @@ object StatusBarTintManager {
         for (clsName in dispatcherClasses) {
             runCatching {
                 val dispatcherClass = classLoader.loadClass(clsName)
-                dispatcherClass.declaredMethods.filter { it.name == "applyDark" }.forEach { method ->
+                dispatcherClass.declaredMethods
+                    .filter { it.name == "applyDark" && !java.lang.reflect.Modifier.isAbstract(it.modifiers) }
+                    .forEach { method ->
                     module.hookBefore(method) { chain ->
                         if (chain.args.size >= 3) {
                             val tint = chain.args[2] as? Int
@@ -117,17 +118,22 @@ object StatusBarTintManager {
     }
 
     private fun notifyTintChanged(tint: Int) {
+        if (_currentTint == tint) return
         _currentTint = tint
         uiHandler.post {
-            synchronized(listeners) {
-                val iterator = listeners.iterator()
-                while (iterator.hasNext()) {
-                    val callback = iterator.next()
-                    runCatching { callback(_currentTint) }.onFailure { e ->
-                        Logger.e(TAG, "Error", "StatusBarTintManager observer callback failed", e)
-                    }
+            val current = _currentTint
+            for (callback in listeners) {
+                runCatching { callback(current) }.onFailure { e ->
+                    Logger.e(TAG, "Error", "StatusBarTintManager observer callback failed", e)
                 }
             }
         }
+    }
+
+    /** Clears registered tint observers and resets cached tint for deterministic unit tests. */
+    internal fun resetForTest() {
+        listeners.clear()
+        _currentTint = Color.WHITE
+        isHooked = false
     }
 }

@@ -24,15 +24,6 @@ object ScreenshotServerFeature : FeatureHook {
 }
 
 /**
- * [FeatureHook] entry initializing screenshot preference sync inside SystemUI.
- */
-object ScreenshotSystemUiFeature : FeatureHook {
-    override val name = "Screenshot-SystemUI"
-    override val targets = setOf(ProcessTarget.SYSTEM_UI)
-    override fun onHook(ctx: HookContext) = ScreenshotHook.hookSystemUI(ctx)
-}
-
-/**
  * [FeatureHook] entry intercepting `SurfaceControl.Builder#setSecure` in non-SystemUI apps
  * and `system_server`.
  */
@@ -85,16 +76,6 @@ object ScreenshotHook {
     }
 
     /**
-     * Synchronizes screenshot bypass settings inside SystemUI.
-     *
-     * @param ctx Active SystemUI [HookContext].
-     */
-    fun hookSystemUI(ctx: HookContext) {
-        Logger.i(TAG, "Init", "Initializing ScreenshotHook for [SystemUI]")
-        bindSettings(ctx)
-    }
-
-    /**
      * Strips `FLAG_SECURE` inside `WindowManagerService` and overrides `WindowState#isSecureLocked`.
      *
      * @param ctx Active SystemServer [HookContext].
@@ -132,12 +113,11 @@ object ScreenshotHook {
             val wsClass = realClassLoader.loadClass("com.android.server.wm.WindowState")
             wsClass.declaredMethods.filter { it.name == "isSecureLocked" }.forEach { method ->
                 ctx.module.hook(method).intercept { chain ->
-                    val result = chain.proceed()
-                    if (isEnabled && result == true) {
+                    if (isEnabled) {
                         Logger.d(TAG, "Active", "WindowState.isSecureLocked() forced to false")
                         false
                     } else {
-                        result
+                        chain.proceed()
                     }
                 }
             }

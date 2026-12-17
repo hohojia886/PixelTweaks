@@ -3,18 +3,15 @@
 package io.github.hohojia886.pixeltweaks.features.battery
 
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.PixelFormat
-import android.os.BatteryManager
-import android.os.PowerManager
 import android.view.Gravity
 import android.view.WindowManager
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.system.SystemBatteryState
+import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
@@ -57,6 +54,35 @@ object EnergyRingHook : FeatureHook {
     private var overlayView: EnergyRingView? = null
     private var windowManager: WindowManager? = null
 
+    private val batteryListener: (SystemBatteryState) -> Unit = { state ->
+        if (state.level >= 0) {
+            batteryLevel = state.level
+        }
+        isCharging = state.isCharging
+        updateOverlayConfig()
+    }
+
+    private val screenListener: (Boolean) -> Unit = { screenOn ->
+        isScreenOn = screenOn
+        overlayView?.post {
+            pushConfigToView()
+            if (screenOn) {
+                overlayView?.triggerUnlockGlowAnimation()
+            }
+        }
+    }
+
+    private val userPresentListener: () -> Unit = {
+        overlayView?.post {
+            overlayView?.triggerUnlockGlowAnimation()
+        }
+    }
+
+    private val powerSaveListener: (Boolean) -> Unit = { powerSave ->
+        isPowerSaveMode = powerSave
+        updateOverlayConfig()
+    }
+
     /**
      * Subscribes to energy ring settings and attaches the overlay window once SystemUI Context is bound.
      *
@@ -92,6 +118,10 @@ object EnergyRingHook : FeatureHook {
 
     /** Resets singleton state for deterministic unit testing. */
     internal fun resetForTest() {
+        SystemUiEventHub.removeBatteryListener(batteryListener)
+        SystemUiEventHub.removeScreenListener(screenListener)
+        SystemUiEventHub.removeUserPresentListener(userPresentListener)
+        SystemUiEventHub.removePowerSaveListener(powerSaveListener)
         isEnabled = false
         ringOnlyCharging = false
         ringRotation = false
@@ -108,66 +138,19 @@ object EnergyRingHook : FeatureHook {
 
     private fun registerBatteryAndScreenReceivers(context: Context) {
         if (!receiversRegistered.compareAndSet(false, true)) return
-        runCatching {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            isPowerSaveMode = pm?.isPowerSaveMode ?: false
-
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_BATTERY_CHANGED)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            }
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context, intent: Intent) {
-                    when (intent.action) {
-                        Intent.ACTION_BATTERY_CHANGED -> {
-                            val rawLevel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                            if (rawLevel >= 0 && scale > 0) {
-                                batteryLevel = (rawLevel * 100) / scale
-                            }
-                            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-                            val pManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                            isPowerSaveMode = pManager?.isPowerSaveMode ?: false
-                            pushConfigToView()
-                        }
-                        PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
-                            val pManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                            isPowerSaveMode = pManager?.isPowerSaveMode ?: false
-                            pushConfigToView()
-                        }
-                        Intent.ACTION_SCREEN_OFF -> {
-                            isScreenOn = false
-                            pushConfigToView()
-                        }
-                        Intent.ACTION_SCREEN_ON -> {
-                            isScreenOn = true
-                            pushConfigToView()
-                            overlayView?.triggerUnlockGlowAnimation()
-                        }
-                        Intent.ACTION_USER_PRESENT -> {
-                            overlayView?.triggerUnlockGlowAnimation()
-                        }
-                    }
-                }
-            }
-            val sticky = context.registerReceiver(receiver, filter)
-            if (sticky != null) {
-                val rawLevel = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                if (rawLevel >= 0 && scale > 0) {
-                    batteryLevel = (rawLevel * 100) / scale
-                }
-                val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-            }
-        }.onFailure { e ->
-            receiversRegistered.set(false)
-            Logger.e(TAG, "Error", "Failed to register battery, screen, and power save receivers", e)
+        SystemUiEventHub.ensureRegistered(context)
+        isScreenOn = SystemUiEventHub.isScreenOn
+        isPowerSaveMode = SystemUiEventHub.isPowerSaveMode
+        val currentBattery = SystemUiEventHub.batteryState
+        if (currentBattery.level >= 0) {
+            batteryLevel = currentBattery.level
         }
+        isCharging = currentBattery.isCharging
+
+        SystemUiEventHub.addBatteryListener(batteryListener)
+        SystemUiEventHub.addScreenListener(screenListener)
+        SystemUiEventHub.addUserPresentListener(userPresentListener)
+        SystemUiEventHub.addPowerSaveListener(powerSaveListener)
     }
 
     private fun getStatusBarHeight(context: Context): Int {

@@ -21,10 +21,7 @@
 
 package io.github.hohojia886.pixeltweaks.features.gestures
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -75,6 +72,16 @@ object DoubleTapToSleepHook : FeatureHook {
     private var lastDownX = 0f
     private var lastDownY = 0f
 
+    @Volatile private var keyguardViewManagerRef: java.lang.ref.WeakReference<Any>? = null
+    @Volatile private var cachedBouncerQueryMethod: Method? = null
+    @Volatile private var cachedGoToSleepMethod: Method? = null
+
+    private val screenListener: (Boolean) -> Unit = { screenOn ->
+        if (screenOn) {
+            lastWakeTime = SystemClock.uptimeMillis()
+        }
+    }
+
     /**
      * Installs gesture hooks matching the current process (`SystemUI` vs `Launcher`) and binds live settings.
      *
@@ -102,16 +109,8 @@ object DoubleTapToSleepHook : FeatureHook {
                         triggerSleep(app)
                     }
                 }
-                runCatching {
-                    val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
-                    app.registerReceiver(object : BroadcastReceiver() {
-                        override fun onReceive(context: Context, intent: Intent) {
-                            lastWakeTime = SystemClock.uptimeMillis()
-                        }
-                    }, filter)
-                }.onFailure { e ->
-                    Logger.e(TAG, "Error", "Failed to register ACTION_SCREEN_ON receiver", e)
-                }
+                io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.ensureRegistered(app)
+                io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.addScreenListener(screenListener)
             }
             applySystemUIHooks(ctx.module, ctx.classLoader)
         } else if (ctx.packageName in IpcContract.LAUNCHER_PACKAGES) {
@@ -128,16 +127,26 @@ object DoubleTapToSleepHook : FeatureHook {
 
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.removeScreenListener(screenListener)
         isDtLauncherEnabled = true
         isDtLockscreenEnabled = true
         isDtStatusbarEnabled = true
         isBouncerShowing = false
+        keyguardViewManagerRef = null
+        cachedBouncerQueryMethod = null
+        cachedGoToSleepMethod = null
         lastUnlockInteractionTime = 0L
         lastWakeTime = 0L
         lastDownTime = 0L
         lastDownX = 0f
         lastDownY = 0f
     }
+
+    /**
+     * Evaluates whether swipe displacement has exceeded [touchSlopPx], invalidating an in-flight double-tap.
+     */
+    internal fun isDragExceeded(dx: Float, dy: Float, touchSlopPx: Float): Boolean =
+        (dx * dx + dy * dy) > (touchSlopPx * touchSlopPx)
 
     /**
      * Resolves the preferred concrete touch callback declared on `PhoneStatusBarView`.
@@ -190,17 +199,26 @@ object DoubleTapToSleepHook : FeatureHook {
 
         runCatching {
             val managerClass = classLoader.loadClass("com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager")
-            managerClass.declaredMethods.find {
+            cachedBouncerQueryMethod = managerClass.declaredMethods.firstOrNull { m ->
+                (m.name == "primaryBouncerIsShowing" || m.name == "isBouncerShowing") &&
+                    m.parameterTypes.isEmpty() &&
+                    !Modifier.isAbstract(m.modifiers) &&
+                    (m.returnType == Boolean::class.javaPrimitiveType || m.returnType == Boolean::class.java)
+            }?.apply { isAccessible = true }
+
+            managerClass.declaredMethods.filter {
                 it.name == "showPrimaryBouncer" && !Modifier.isAbstract(it.modifiers)
-            }?.let { m ->
-                module.hookBefore(m) { _ ->
+            }.forEach { m ->
+                module.hookBefore(m) { chain ->
+                    chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
                     isBouncerShowing = true
                 }
             }
-            managerClass.declaredMethods.find {
+            managerClass.declaredMethods.filter {
                 (it.name == "reset" || it.name == "hideBouncer") && !Modifier.isAbstract(it.modifiers)
-            }?.let { m ->
-                module.hookBefore(m) { _ ->
+            }.forEach { m ->
+                module.hookBefore(m) { chain ->
+                    chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
                     isBouncerShowing = false
                 }
             }
@@ -257,8 +275,9 @@ object DoubleTapToSleepHook : FeatureHook {
                         val isInteractive = powerManager?.isInteractive ?: false
                         val isUserTyping = (SystemClock.uptimeMillis() - lastUnlockInteractionTime) < 2000
                         val isRecentlyWoken = (SystemClock.uptimeMillis() - lastWakeTime) < 500
+                        val bouncerActive = isBouncerCurrentlyShowing()
 
-                        if (isInteractive && !isDozing && !isBouncerShowing && !isUserTyping && !isRecentlyWoken) {
+                        if (isInteractive && !isDozing && !bouncerActive && !isUserTyping && !isRecentlyWoken) {
                             Logger.i(TAG, "Success", "DT2S triggered on Lockscreen")
                             triggerSleep(ctx)
                             return@intercept true
@@ -274,6 +293,19 @@ object DoubleTapToSleepHook : FeatureHook {
                 Logger.e(TAG, "Error", "Failed to hook PulsingGestureListener for lockscreen double tap", e)
             }
         }
+    }
+
+    private fun isBouncerCurrentlyShowing(): Boolean {
+        val manager = keyguardViewManagerRef?.get()
+        val queryMethod = cachedBouncerQueryMethod
+        if (manager != null && queryMethod != null) {
+            runCatching {
+                return queryMethod.invoke(manager) as? Boolean ?: isBouncerShowing
+            }.onFailure { e ->
+                Logger.d(TAG, "Probe", "Live bouncer query failed, using tracked state: ${e.message}")
+            }
+        }
+        return isBouncerShowing
     }
 
     private fun applyLauncherHooks(module: XposedModule, classLoader: ClassLoader) {
@@ -302,36 +334,51 @@ object DoubleTapToSleepHook : FeatureHook {
 
     private fun processTouch(ev: MotionEvent, view: View, isLauncher: Boolean): Boolean {
         ProcessRuntime.notifyContextAvailable(view.context)
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            val now = SystemClock.uptimeMillis()
-            if ((now - lastWakeTime) < 500) return false
-
-            val x = ev.rawX
-            val y = ev.rawY
-            val dx = x - lastDownX
-            val dy = y - lastDownY
-            val distance = sqrt((dx * dx + dy * dy).toDouble())
-
-            val viewConfig = ViewConfiguration.get(view.context)
-            val maxDoubleTapDistance = max(
-                viewConfig.scaledDoubleTapSlop.toFloat(),
-                viewConfig.scaledTouchSlop * 3f,
-            )
-            if (now - lastDownTime < 400 && distance < maxDoubleTapDistance) {
-                lastDownTime = 0
-                if (isLauncher) {
-                    Logger.i(TAG, "Running", "Sending sleep request from Launcher")
-                    BroadcastSender.sendSleepRequest(view.context)
-                } else {
-                    Logger.i(TAG, "Success", "DT2S triggered on Status Bar")
-                    triggerSleep(view.context)
-                }
-                return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                lastDownTime = 0L
+                return false
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (lastDownTime > 0L) {
+                    val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
+                    if (isDragExceeded(ev.rawX - lastDownX, ev.rawY - lastDownY, slop)) {
+                        lastDownTime = 0L
+                    }
+                }
+                return false
+            }
+            MotionEvent.ACTION_DOWN -> {
+                val now = SystemClock.uptimeMillis()
+                if ((now - lastWakeTime) < 500) return false
 
-            lastDownTime = now
-            lastDownX = x
-            lastDownY = y
+                val x = ev.rawX
+                val y = ev.rawY
+                val dx = x - lastDownX
+                val dy = y - lastDownY
+                val distance = sqrt((dx * dx + dy * dy).toDouble())
+
+                val viewConfig = ViewConfiguration.get(view.context)
+                val maxDoubleTapDistance = max(
+                    viewConfig.scaledDoubleTapSlop.toFloat(),
+                    viewConfig.scaledTouchSlop * 3f,
+                )
+                if (now - lastDownTime < 400 && distance < maxDoubleTapDistance) {
+                    lastDownTime = 0L
+                    if (isLauncher) {
+                        Logger.i(TAG, "Running", "Sending sleep request from Launcher")
+                        BroadcastSender.sendSleepRequest(view.context)
+                    } else {
+                        Logger.i(TAG, "Success", "DT2S triggered on Status Bar")
+                        triggerSleep(view.context)
+                    }
+                    return true
+                }
+
+                lastDownTime = now
+                lastDownX = x
+                lastDownY = y
+            }
         }
         return false
     }
@@ -341,7 +388,10 @@ object DoubleTapToSleepHook : FeatureHook {
         runCatching {
             val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
             if (!pm.isInteractive) return
-            val goToSleep = pm.javaClass.getMethod("goToSleep", Long::class.javaPrimitiveType)
+            val goToSleep = cachedGoToSleepMethod
+                ?: pm.javaClass.getMethod("goToSleep", Long::class.javaPrimitiveType).also {
+                    cachedGoToSleepMethod = it
+                }
             goToSleep.invoke(pm, SystemClock.uptimeMillis())
         }.onFailure { e ->
             Logger.e(TAG, "Error", "Failed to invoke PowerManager.goToSleep", e)

@@ -1,3 +1,17 @@
+### v1.4.2
+- ⚡ **SystemUI 廣播整合、零配置繪圖與 LTPO 節能更新**：
+  - **統一廣播匯流排（`SystemUiEventHub`）**：整合螢幕亮滅、`USER_PRESENT` 解鎖、電量／充電狀態與省電模式廣播，將 `EnergyRingHook`、`BatteryStateController`、`DoubleTapToSleepHook` 與 `NetworkTrafficHook` 合併為單一去重接收器。
+  - **電量與前鏡頭光環效能最佳化**：僅在「狀態欄電量百分比」啟用時啟動 `BatteryStateController` 充電彩虹脈衝；將 `BatteryStateController` 與 `EnergyRingView` 的 `ValueAnimator` 全面改寫為單一 33ms LTPO `Handler` 節拍器（API 35+ 主動提示 `30f` `requestedFrameRate`）；`BatteryColorManager` 改用 `ThreadLocal<FloatArray>` 消除每幀配置；`EnergyRingView` 移除軟體渲染層並於 `onApplyWindowInsets` 快取挖孔幾何、移除不必要 `requestLayout()`，且在橫向模式自動隱藏與暫停繪製。
+  - **網速監控與狀態列最佳化**：`NetworkTrafficHook` 新增 `ConnectivityManager.NetworkCallback` 離線暫停、鎖屏休眠並於 `USER_PRESENT` 秒恢復、`TrafficStats.UNSUPPORTED` 負值歸零防護、`TypedValue.applyDimension` 字級縮放、等寬數字（`tnum`）寬度快取以消除每秒 `requestLayout()`，並補齊 `GB/s` 單位顯示。`StatusBarTintManager` 改用 `CopyOnWriteArrayList` 並過濾抽象 `applyDark` 方法及色碼去重；`BatteryPercentViewInjector` 改用 `hookAfter` 並快取資源 ID；`ClearAllButtonHook` 改為多實例 `WeakReference` 按鈕清單追蹤與 Launcher 資源快取。
+  - **零配置延遲日誌（Lazy Logging）**：於 `Logger` 新增 `isLoggable` 與 inline lambda 多載，關閉日誌時零字串建構開銷。
+- 🛡️ **安全性、精準度與系統穩定性強化**：
+  - **PackageManager 與 DPI 穩定性**：`PackageManagerHook` 於高頻簽章檢查（`checkSignatures`、`compareSignatures`、`SigningDetails`）最前緣即先短路返回，避免未啟用時無謂查詢 Clock/Map/ThreadLocal；導入 `SystemClock.elapsedRealtime()` 單調時鐘追蹤 3 分鐘逾時免疫時間跳變；合併重複 `createSession` Hook 並快取 `installFlags` 欄位，補充 `destroySession` 與 `PackageInstallerSession` 完成清理。`DensityUtils` 升級為 `WindowManager.maximumWindowMetrics` 並與 `TabletModeDpiController` 共用。
+  - **IPC 與動態廣播安全收斂**：`RemotePrefProvider` 外部寫入白名單嚴格收斂至 `expected_pass_len`（限 `4..16` Int）與 `is_first_unlock_done`（Boolean），移除過時 Dialer 信任套件；`SettingsActivity` 動態廣播接收器全面標記 `Context.RECEIVER_NOT_EXPORTED`。
+  - **EasyUnlock、截圖與雙擊熄屏強化**：修正 `LockPatternUtils#userHas6DigitPin` 解鎖／重開機狀態保護，驗證憑證 `isPin()` 排除圖形／英數密碼並移除 `KeyguardPasswordViewController`，合併 `onPasswordChecked` Hook 與嘗試後清空暫存長度，且將偏好寫入移轉至背景執行緒。移除無效 `ScreenshotSystemUiFeature` 並於啟用時直接短路 `WindowState#isSecureLocked()`。`DoubleTapToSleepHook` 改用 `.filter` 掛鉤所有 Bouncer 多載並即時查詢狀態、滑動超過 `touchSlop`/多指觸控/`ACTION_CANCEL` 時取消誤判，並快取 `PowerManager#goToSleep` 反射方法。
+- 🔋 **Root Sysfs 電池輪詢與設定 App 生命週期節能**：
+  - **零 Subprocess Fork 電池節點讀取**：重寫 `BatteryUtils`，改以 shell 內建 `IFS= read -r` 迴圈搭配 3 秒逾時 `ProcessBuilder` 合併錯誤流讀取 17 個硬件節點（取代每秒多達 17 次 `cat` fork），並預先編譯涵蓋至 2039 年的序號日期正則。
+  - **SettingsViewModel 生命週期優化**：加入 `isForeground` 保護避免背景誤觸發 `OnScreenOn` 輪詢、循序執行電池查詢協程、僅在降級或簽章開關開啟時才運行倒數計時器、`syncAll()` 移至 `Dispatchers.IO` 背景執行，並過濾未變更的滑桿更新。
+
 ### v1.4.1
 - 🐞 **修復重開機一解鎖即閃退錯誤（Direct Boot Crash）**：修正裝置處於未解鎖狀態（Direct Boot）啟動 `PixelTweaksApp` 或 `BootReceiver` 時，因 `SettingsRepository` 誤存取尚未解密的 CE 儲存空間導致的「Pixel Tweaks keeps stopping」崩潰。全面以 `UserManager.isUserUnlocked` 防護 CE 讀寫、鎖屏期間 100% 僅讀寫 DE 與 `RemotePreferences`，並於解鎖後自動補齊 DE ↔ CE 同步與加入啟動/接收器防禦保護。
 - 🛡️ **重寫「隱藏 VPN 圖示」功能（開關即時生效 ＋ 徹底杜絕誤殺 AdGuard）**：

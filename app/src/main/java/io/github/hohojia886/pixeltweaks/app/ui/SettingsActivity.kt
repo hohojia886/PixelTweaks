@@ -46,7 +46,7 @@ class SettingsActivity : AppCompatActivity() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
-        registerReceiver(screenStateReceiver, filter)
+        registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()

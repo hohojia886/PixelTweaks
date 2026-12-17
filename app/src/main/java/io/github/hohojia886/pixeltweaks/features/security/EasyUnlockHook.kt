@@ -19,6 +19,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
 import io.github.libxposed.api.XposedModule
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * Enables Auto PIN Confirm for any PIN length on Keyguard without requiring the user to press Enter.
@@ -44,9 +45,12 @@ object EasyUnlockHook : FeatureHook {
     @Volatile internal var isFirstUnlockDone = false
     @Volatile internal var learnedPinLength = -1
 
-    @Volatile private var pendingCredentialLength = -1
-    @Volatile private var lastEnteredPinLength = -1
+    @Volatile internal var pendingCredentialLength = -1
+    @Volatile internal var lastEnteredPinLength = -1
     private val hookedCallbackClasses = ConcurrentHashMap.newKeySet<Class<*>>()
+    private val persistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "PXTK_EasyUnlockIo").apply { isDaemon = true }
+    }
 
     /**
      * Installs Keyguard Auto PIN Confirm hooks inside SystemUI and subscribes to live setting updates.
@@ -88,6 +92,28 @@ object EasyUnlockHook : FeatureHook {
         pendingCredentialLength = -1
         lastEnteredPinLength = -1
         hookedCallbackClasses.clear()
+    }
+
+    /** Returns `true` if 6-digit PIN auto-confirm spoofing is allowed under Direct-Boot/first-unlock policy. */
+    internal fun shouldSpoofSixDigitPin(): Boolean =
+        isEnabled && learnedPinLength == 6 && (isBypassActive || isFirstUnlockDone)
+
+    /** Verifies whether a LockPatternUtils credential object represents a numeric PIN rather than pattern/password. */
+    internal fun isPinCredential(cred: Any?): Boolean {
+        if (cred == null) return false
+        val explicitPinFlag = runCatching {
+            findMethod(cred.javaClass, "isPin")?.invoke(cred) as? Boolean
+        }.onFailure { e ->
+            Logger.d(TAG, "Probe", "Credential isPin probe unavailable on ${cred.javaClass.simpleName}: ${e.message}")
+        }.getOrNull()
+        if (explicitPinFlag != null) {
+            return explicitPinFlag
+        }
+        return when (cred) {
+            is CharSequence -> cred.isNotEmpty() && cred.all { it.isDigit() }
+            is ByteArray -> cred.isNotEmpty() && cred.all { b -> b in '0'.code.toByte()..'9'.code.toByte() }
+            else -> false
+        }
     }
 
     /**
@@ -136,11 +162,11 @@ object EasyUnlockHook : FeatureHook {
 
             lpuClass.declaredMethods.filter { it.name == "userHas6DigitPin" }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    if (isEnabled && learnedPinLength == 6) true else chain.proceed()
+                    if (shouldSpoofSixDigitPin()) true else chain.proceed()
                 }
             }
 
-            // Global credential length capture and success verification on LockPatternUtils
+            // Global PIN credential length capture and success verification on LockPatternUtils
             lpuClass.declaredMethods.filter {
                 it.name == "checkCredential" || it.name == "verifyCredential" || it.name == "checkPassword"
             }.forEach { m ->
@@ -148,10 +174,14 @@ object EasyUnlockHook : FeatureHook {
                     val cred = chain.args.find { arg ->
                         arg != null && (arg is CharSequence || arg is ByteArray || arg.javaClass.simpleName.contains("Credential"))
                     }
-                    val size = getCredentialSize(cred)
-                    if (size > 0) {
-                        pendingCredentialLength = size
-                        Logger.d(TAG, "Active", "Intercepted credential attempt, size=$size")
+                    if (isPinCredential(cred)) {
+                        val size = getCredentialSize(cred)
+                        if (size > 0) {
+                            pendingCredentialLength = size
+                            Logger.d(TAG, "Active", "Intercepted PIN credential attempt, size=$size")
+                        }
+                    } else {
+                        pendingCredentialLength = -1
                     }
 
                     val callbackArg = chain.args.find { arg ->
@@ -171,6 +201,8 @@ object EasyUnlockHook : FeatureHook {
                                     if (matched && pendingCredentialLength > 0) {
                                         commitLearnedLength(pendingCredentialLength, "LockPatternUtils Callback")
                                     }
+                                    pendingCredentialLength = -1
+                                    lastEnteredPinLength = -1
                                 }
                             }
                         }.onFailure { e ->
@@ -191,6 +223,8 @@ object EasyUnlockHook : FeatureHook {
 
                         if (isSuccess) {
                             commitLearnedLength(pendingCredentialLength, "LockPatternUtils Return")
+                            pendingCredentialLength = -1
+                            lastEnteredPinLength = -1
                         }
                     }
 
@@ -198,12 +232,11 @@ object EasyUnlockHook : FeatureHook {
                 }
             }
 
-            // Keyguard controller/view candidates
+            // Keyguard PIN controller/view candidates (excludes alphanumeric KeyguardPasswordViewController)
             val candidateClassNames = listOf(
                 "com.android.keyguard.KeyguardAbsKeyInputViewController",
                 "com.android.keyguard.KeyguardPinBasedInputViewController",
                 "com.android.keyguard.KeyguardPinViewController",
-                "com.android.keyguard.KeyguardPasswordViewController",
                 "com.android.keyguard.KeyguardAbsKeyInputView",
                 "com.android.keyguard.KeyguardPinBasedInputView",
             )
@@ -223,45 +256,31 @@ object EasyUnlockHook : FeatureHook {
 
                     // Capture entered PIN length BEFORE mPasswordEntry is cleared by verifyPasswordAndUnlock
                     clazz.declaredMethods.filter {
-                        it.name == "verifyPasswordAndUnlock" || it.name == "onPasswordChecked" || it.name == "resetPasswordText"
+                        it.name == "verifyPasswordAndUnlock" || it.name == "resetPasswordText"
                     }.forEach { m ->
                         module.hookBefore(m) { chain ->
                             val instance = chain.thisObject ?: return@hookBefore
-                            if (instance is View) {
-                                ProcessRuntime.notifyContextAvailable(instance.context)
-                            }
-                            for (fieldName in candidateFieldNames) {
-                                val entryObj = findField(instance.javaClass, fieldName)?.get(instance) ?: continue
-                                if (entryObj is View) {
-                                    ProcessRuntime.notifyContextAvailable(entryObj.context)
-                                }
-                                val text = findMethod(entryObj.javaClass, "getText")?.invoke(entryObj)
-                                    ?: findMethod(entryObj.javaClass, "getTransformedText")?.invoke(entryObj)
-                                    ?: findField(entryObj.javaClass, "mText")?.get(entryObj)
-
-                                val len = (text as? CharSequence)?.length ?: 0
-                                if (len > 0) {
-                                    lastEnteredPinLength = len
-                                    Logger.d(TAG, "Active", "Captured entered PIN length before clear: $len (from $className)")
-                                    break
-                                }
-                            }
+                            captureEnteredPinLength(instance, candidateFieldNames, className)
                         }
                     }
 
-                    // Handle password check success and commit learned length
+                    // Capture & evaluate entered PIN length cleanly once in a single hook per onPasswordChecked overload
                     clazz.declaredMethods.filter { it.name == "onPasswordChecked" }.forEach { m ->
                         val boolIndex = m.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
-                        if (boolIndex >= 0) {
-                            module.hookBefore(m) { chain ->
-                                val successful = chain.args[boolIndex] as? Boolean == true
-                                if (isEnabled && successful) {
-                                    val lengthToSave = if (lastEnteredPinLength > 0) lastEnteredPinLength else pendingCredentialLength
-                                    if (lengthToSave > 0) {
-                                        commitLearnedLength(lengthToSave, className)
-                                    }
+                        module.hookBefore(m) { chain ->
+                            val instance = chain.thisObject
+                            if (instance != null && lastEnteredPinLength <= 0) {
+                                captureEnteredPinLength(instance, candidateFieldNames, className)
+                            }
+                            val successful = if (boolIndex >= 0) chain.args[boolIndex] as? Boolean == true else false
+                            if (isEnabled && successful) {
+                                val lengthToSave = if (lastEnteredPinLength > 0) lastEnteredPinLength else pendingCredentialLength
+                                if (lengthToSave > 0) {
+                                    commitLearnedLength(lengthToSave, className)
                                 }
                             }
+                            lastEnteredPinLength = -1
+                            pendingCredentialLength = -1
                         }
                     }
                 }.onFailure { e ->
@@ -277,6 +296,29 @@ object EasyUnlockHook : FeatureHook {
                 Logger.d(TAG, "Probe", "LockPatternUtils absent in ClassLoader")
             } else {
                 Logger.e(TAG, "Error", "Failed to apply native hijacks", e)
+            }
+        }
+    }
+
+    private fun captureEnteredPinLength(instance: Any, candidateFieldNames: List<String>, className: String) {
+        if (instance.javaClass.simpleName.contains("PasswordView", ignoreCase = true)) return
+        if (instance is View) {
+            ProcessRuntime.notifyContextAvailable(instance.context)
+        }
+        for (fieldName in candidateFieldNames) {
+            val entryObj = findField(instance.javaClass, fieldName)?.get(instance) ?: continue
+            if (entryObj is View) {
+                ProcessRuntime.notifyContextAvailable(entryObj.context)
+            }
+            val text = findMethod(entryObj.javaClass, "getText")?.invoke(entryObj)
+                ?: findMethod(entryObj.javaClass, "getTransformedText")?.invoke(entryObj)
+                ?: findField(entryObj.javaClass, "mText")?.get(entryObj)
+
+            val cs = text as? CharSequence ?: continue
+            if (cs.isNotEmpty() && cs.all { it.isDigit() }) {
+                lastEnteredPinLength = cs.length
+                Logger.d(TAG, "Active", "Captured entered PIN length before clear: ${cs.length} (from $className)")
+                break
             }
         }
     }
@@ -315,12 +357,14 @@ object EasyUnlockHook : FeatureHook {
             Logger.w(TAG, "Save", "Deferred saving learned PIN length=$len: ProcessRuntime context not bound yet")
             return
         }
-        runCatching {
-            val bundle = Bundle().apply { putInt(PreferenceKeys.EXPECTED_PASS_LEN, len) }
-            ctx.contentResolver.call(IpcContract.PROVIDER_URI.toUri(), "put", null, bundle)
-            BroadcastSender.sendUpdateBroadcast(ctx, PreferenceKeys.EXPECTED_PASS_LEN, len)
-        }.onFailure { e ->
-            Logger.e(TAG, "Save", "Failed to persist learned PIN length", e)
+        persistenceExecutor.execute {
+            runCatching {
+                val bundle = Bundle().apply { putInt(PreferenceKeys.EXPECTED_PASS_LEN, len) }
+                ctx.contentResolver.call(IpcContract.PROVIDER_URI.toUri(), "put", null, bundle)
+                BroadcastSender.sendUpdateBroadcast(ctx, PreferenceKeys.EXPECTED_PASS_LEN, len)
+            }.onFailure { e ->
+                Logger.e(TAG, "Save", "Failed to persist learned PIN length", e)
+            }
         }
     }
 }

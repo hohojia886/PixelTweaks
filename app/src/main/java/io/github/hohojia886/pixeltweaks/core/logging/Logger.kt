@@ -161,11 +161,22 @@ object Logger {
         }
     }
 
+    /** Returns true if logs for [tag] are active under current master and category switches. */
+    @Suppress("NOTHING_TO_INLINE")
+    inline fun isLoggable(tag: String): Boolean = isMasterEnabled && isSubEnabled(tag)
+
     /** Logs a debug message if master and category toggles are enabled. */
     @Suppress("NOTHING_TO_INLINE")
     inline fun d(tag: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.d("PXTK_$tag", msg) }
+        }
+    }
+
+    /** Logs a lazily formatted debug message only when master and category toggles are enabled. */
+    inline fun d(tag: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.d("PXTK_$tag", msg()) }
         }
     }
 
@@ -177,6 +188,13 @@ object Logger {
         }
     }
 
+    /** Logs a lazily formatted debug message with `[status]` prefix only when enabled. */
+    inline fun d(tag: String, status: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.d("PXTK_$tag", "[$status] ${msg()}") }
+        }
+    }
+
     /** Logs an info message if master and category toggles are enabled. */
     @Suppress("NOTHING_TO_INLINE")
     inline fun i(tag: String, msg: String) {
@@ -185,11 +203,25 @@ object Logger {
         }
     }
 
+    /** Logs a lazily formatted info message only when master and category toggles are enabled. */
+    inline fun i(tag: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.i("PXTK_$tag", msg()) }
+        }
+    }
+
     /** Logs an info message with a bracketed `[status]` prefix if master and sub-toggle are enabled. */
     @Suppress("NOTHING_TO_INLINE")
     inline fun i(tag: String, status: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.i("PXTK_$tag", "[$status] $msg") }
+        }
+    }
+
+    /** Logs a lazily formatted info message with `[status]` prefix only when enabled. */
+    inline fun i(tag: String, status: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.i("PXTK_$tag", "[$status] ${msg()}") }
         }
     }
 
@@ -223,11 +255,25 @@ object Logger {
         }
     }
 
+    /** Logs a lazily formatted warning message only when master and category toggles are enabled. */
+    inline fun w(tag: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.w("PXTK_$tag", msg()) }
+        }
+    }
+
     /** Logs a warning message with a bracketed `[status]` prefix if master and sub-toggle are enabled. */
     @Suppress("NOTHING_TO_INLINE")
     inline fun w(tag: String, status: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.w("PXTK_$tag", "[$status] $msg") }
+        }
+    }
+
+    /** Logs a lazily formatted warning message with `[status]` prefix only when enabled. */
+    inline fun w(tag: String, status: String, crossinline msg: () -> String) {
+        if (isMasterEnabled && isSubEnabled(tag)) {
+            runCatching { logger.w("PXTK_$tag", "[$status] ${msg()}") }
         }
     }
 

@@ -59,4 +59,31 @@ class NetworkTrafficHookTest {
         assertEquals(5120L, NetworkTrafficHook.autoHideThreshold)
         assertEquals(10f, NetworkTrafficHook.fontSizeSp)
     }
+
+    @Test
+    fun testShouldPollRequiresAllActiveConditionsAndFormatsGigabyteSpeeds() {
+        NetworkTrafficHook.isEnabled = true
+        NetworkTrafficHook.isScreenOn = true
+        NetworkTrafficHook.hasActiveNetwork = true
+        NetworkTrafficHook.isPausedForKeyguard = false
+        kotlin.test.assertTrue(NetworkTrafficHook.shouldPoll())
+
+        NetworkTrafficHook.hasActiveNetwork = false
+        assertFalse(NetworkTrafficHook.shouldPoll())
+        NetworkTrafficHook.hasActiveNetwork = true
+
+        NetworkTrafficHook.isScreenOn = false
+        assertFalse(NetworkTrafficHook.shouldPoll())
+        NetworkTrafficHook.isScreenOn = true
+
+        NetworkTrafficHook.isPausedForKeyguard = true
+        assertFalse(NetworkTrafficHook.shouldPoll())
+        NetworkTrafficHook.isPausedForKeyguard = false
+
+        assertEquals("512 B", NetworkTrafficHook.formatSpeedForTest(512L))
+        assertEquals("1.5K", NetworkTrafficHook.formatSpeedForTest(1_500L))
+        assertEquals("12M", NetworkTrafficHook.formatSpeedForTest(12_000_000L))
+        assertEquals("1.5G", NetworkTrafficHook.formatSpeedForTest(1_500_000_000L))
+        assertEquals("12G", NetworkTrafficHook.formatSpeedForTest(12_000_000_000L))
+    }
 }

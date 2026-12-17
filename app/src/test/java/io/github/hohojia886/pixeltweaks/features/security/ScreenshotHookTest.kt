@@ -43,7 +43,7 @@ class ScreenshotHookTest {
     @Test
     fun testInitialLoadAndReactiveToggleUpdates() {
         ModuleSettings.putForTest(PreferenceKeys.ENABLE_UNRESTRICTED_SCREENSHOTS, false)
-        ScreenshotSystemUiFeature.onHook(HookContext(module, javaClass.classLoader!!, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
+        ScreenshotServerFeature.onHook(HookContext(module, javaClass.classLoader!!, "android", isSystemServer = true))
         assertFalse(ScreenshotHook.isEnabled)
 
         ModuleSettings.applyBroadcast(

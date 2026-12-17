@@ -130,4 +130,34 @@ class LoggerTest {
         assertEquals("PXTK_Security", lastTag)
         assertEquals("[Active] Bypassed package check", lastMsg)
     }
+
+    @Test
+    fun testLazyLambdaLoggingAvoidsEvaluationWhenDisabled() {
+        var evaluations = 0
+        var lastLogged = ""
+        Logger.logger = object : Logger.Logger {
+            override fun v(tag: String, msg: String) {}
+            override fun d(tag: String, msg: String) { lastLogged = msg }
+            override fun i(tag: String, msg: String) { lastLogged = msg }
+            override fun w(tag: String, msg: String) { lastLogged = msg }
+            override fun e(tag: String, msg: String, tr: Throwable?) {}
+        }
+
+        Logger.isMasterEnabled = false
+        assertFalse(Logger.isLoggable("Security"))
+        Logger.d("Security", "Probe") { evaluations++; "skipped-master-off" }
+        assertEquals(0, evaluations)
+
+        Logger.isMasterEnabled = true
+        Logger.logSecurity = false
+        assertFalse(Logger.isLoggable("Security"))
+        Logger.w("Security", "Probe") { evaluations++; "skipped-sub-off" }
+        assertEquals(0, evaluations)
+
+        Logger.logSecurity = true
+        assertTrue(Logger.isLoggable("Security"))
+        Logger.d("Security", "Probe") { evaluations++; "evaluated" }
+        assertEquals(1, evaluations)
+        assertEquals("[Probe] evaluated", lastLogged)
+    }
 }

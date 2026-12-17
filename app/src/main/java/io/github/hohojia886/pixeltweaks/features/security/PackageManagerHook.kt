@@ -45,10 +45,13 @@ object PackageManagerHook : FeatureHook {
 
     @Volatile internal var downgradeTimestamp = 0L
     @Volatile internal var signatureTimestamp = 0L
+    @Volatile internal var downgradeElapsedAnchorMs = 0L
+    @Volatile internal var signatureElapsedAnchorMs = 0L
     @Volatile private var lastInstallSessionTime = 0L
     private val activeInstallSessions = ConcurrentHashMap<Int, Long>()
     @Volatile private var isHooked = false
     @Volatile private var lastSignatureActiveState = false
+    @Volatile private var cachedInstallFlagsField: java.lang.reflect.Field? = null
 
     private val installVerificationDepth = ThreadLocal.withInitial { 0 }
     private val installSuspensionDepth = ThreadLocal.withInitial { 0 }
@@ -71,17 +74,24 @@ object PackageManagerHook : FeatureHook {
             applySettingsSnapshot(ctx.settings)
 
             if (!event.isFullSync && PreferenceKeys.ALLOW_DOWNGRADE in event.changedKeys) {
-                downgradeTimestamp = if (isDowngradeEnabled) {
-                    maxOf(ctx.settings.getLong(PreferenceKeys.DOWNGRADE_TIMESTAMP), System.currentTimeMillis())
-                } else 0L
+                if (isDowngradeEnabled) {
+                    downgradeTimestamp = maxOf(ctx.settings.getLong(PreferenceKeys.DOWNGRADE_TIMESTAMP), System.currentTimeMillis())
+                    downgradeElapsedAnchorMs = anchorMonotonicStart(downgradeTimestamp)
+                } else {
+                    downgradeTimestamp = 0L
+                    downgradeElapsedAnchorMs = 0L
+                }
                 Logger.d(TAG, "Sync", "Setting [allow_downgrade] updated to $isDowngradeEnabled")
             }
 
             if (!event.isFullSync && PreferenceKeys.BYPASS_SIGNATURE in event.changedKeys) {
-                signatureTimestamp = if (isSignatureBypassEnabled) {
-                    maxOf(ctx.settings.getLong(PreferenceKeys.SIGNATURE_TIMESTAMP), System.currentTimeMillis())
-                } else 0L
-                if (!isSignatureBypassEnabled) {
+                if (isSignatureBypassEnabled) {
+                    signatureTimestamp = maxOf(ctx.settings.getLong(PreferenceKeys.SIGNATURE_TIMESTAMP), System.currentTimeMillis())
+                    signatureElapsedAnchorMs = anchorMonotonicStart(signatureTimestamp)
+                } else {
+                    signatureTimestamp = 0L
+                    signatureElapsedAnchorMs = 0L
+                    lastSignatureActiveState = false
                     activeInstallSessions.clear()
                 }
                 Logger.d(TAG, "Sync", "Setting [bypass_signature] updated to $isSignatureBypassEnabled")
@@ -115,8 +125,20 @@ object PackageManagerHook : FeatureHook {
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
         isDowngradeEnabled = settings.getBoolean(PreferenceKeys.ALLOW_DOWNGRADE)
         isSignatureBypassEnabled = settings.getBoolean(PreferenceKeys.BYPASS_SIGNATURE)
-        downgradeTimestamp = settings.getLong(PreferenceKeys.DOWNGRADE_TIMESTAMP)
-        signatureTimestamp = settings.getLong(PreferenceKeys.SIGNATURE_TIMESTAMP)
+        val newDowngradeTs = settings.getLong(PreferenceKeys.DOWNGRADE_TIMESTAMP)
+        val newSignatureTs = settings.getLong(PreferenceKeys.SIGNATURE_TIMESTAMP)
+        if (!isDowngradeEnabled || newDowngradeTs <= 0L) {
+            downgradeElapsedAnchorMs = 0L
+        } else if (newDowngradeTs != downgradeTimestamp) {
+            downgradeElapsedAnchorMs = anchorMonotonicStart(newDowngradeTs)
+        }
+        if (!isSignatureBypassEnabled || newSignatureTs <= 0L) {
+            signatureElapsedAnchorMs = 0L
+        } else if (newSignatureTs != signatureTimestamp) {
+            signatureElapsedAnchorMs = anchorMonotonicStart(newSignatureTs)
+        }
+        downgradeTimestamp = newDowngradeTs
+        signatureTimestamp = newSignatureTs
     }
 
     /** Resets singleton state for deterministic unit testing. */
@@ -126,8 +148,11 @@ object PackageManagerHook : FeatureHook {
         isSignatureBypassEnabled = false
         downgradeTimestamp = 0L
         signatureTimestamp = 0L
+        downgradeElapsedAnchorMs = 0L
+        signatureElapsedAnchorMs = 0L
         lastInstallSessionTime = 0L
         lastSignatureActiveState = false
+        cachedInstallFlagsField = null
         activeInstallSessions.clear()
         installVerificationDepth.remove()
         installSuspensionDepth.remove()
@@ -143,8 +168,43 @@ object PackageManagerHook : FeatureHook {
         return elapsed in 0L..<TIMEOUT_MS
     }
 
+    /**
+     * Evaluates a 3-minute active window using monotonic [SystemClock.elapsedRealtime] when anchored
+     * to resist wall-clock jumps, falling back to [isFeatureActive] when no anchor is bound.
+     */
+    internal fun isFeatureActiveMonotonic(
+        enabled: Boolean,
+        wallTimestampMs: Long,
+        elapsedAnchorMs: Long,
+    ): Boolean {
+        if (!enabled) return false
+        if (elapsedAnchorMs > 0L) {
+            val elapsed = SystemClock.elapsedRealtime() - elapsedAnchorMs
+            return elapsed in 0L..<TIMEOUT_MS
+        }
+        return isFeatureActive(enabled, wallTimestampMs)
+    }
+
+    private fun anchorMonotonicStart(wallTimestampMs: Long): Long {
+        if (wallTimestampMs <= 0L) return 0L
+        val wallElapsed = (System.currentTimeMillis() - wallTimestampMs).coerceAtLeast(0L)
+        return if (wallElapsed < TIMEOUT_MS) {
+            (SystemClock.elapsedRealtime() - wallElapsed).coerceAtLeast(1L)
+        } else {
+            // Already expired relative to wall clock; force monotonic expiration cleanly.
+            -1L
+        }
+    }
+
+    private fun isDowngradeActiveNow(): Boolean {
+        if (downgradeElapsedAnchorMs < 0L) return false
+        return isFeatureActiveMonotonic(isDowngradeEnabled, downgradeTimestamp, downgradeElapsedAnchorMs)
+    }
+
     private fun isSignatureBypassActiveForInstall(): Boolean {
-        if (!isFeatureActive(isSignatureBypassEnabled, signatureTimestamp)) {
+        if (!isSignatureBypassEnabled || signatureElapsedAnchorMs < 0L ||
+            !isFeatureActiveMonotonic(isSignatureBypassEnabled, signatureTimestamp, signatureElapsedAnchorMs)
+        ) {
             if (activeInstallSessions.isNotEmpty()) {
                 activeInstallSessions.clear()
             }
@@ -251,13 +311,16 @@ object PackageManagerHook : FeatureHook {
         runCatching {
             val piClass = realClassLoader.loadClass("com.android.server.pm.PackageInstallerService")
 
-            piClass.declaredMethods.filter { it.name == "createSession" }.forEach { m ->
-                module.hookBefore(m) { chain ->
-                    if (isFeatureActive(isDowngradeEnabled, downgradeTimestamp)) {
+            piClass.declaredMethods.filter { it.name == "createSession" && !Modifier.isAbstract(it.modifiers) }.forEach { m ->
+                module.hook(m).intercept { chain ->
+                    if (isDowngradeActiveNow()) {
                         val params = chain.args.getOrNull(0)
                         if (params != null) {
                             runCatching {
-                                val f = params.javaClass.getDeclaredField("installFlags").apply { isAccessible = true }
+                                val f = cachedInstallFlagsField ?: params.javaClass.getDeclaredField("installFlags").apply {
+                                    isAccessible = true
+                                    cachedInstallFlagsField = this
+                                }
                                 f.setInt(params, f.getInt(params) or 0x00000082)
                                 Logger.i(TAG, "Active", "Injected Downgrade flags (0x82)")
                             }.onFailure { e ->
@@ -265,25 +328,25 @@ object PackageManagerHook : FeatureHook {
                             }
                         }
                     }
-                }
-            }
 
-            piClass.declaredMethods.filter { it.name == "createSession" }.forEach { m ->
-                module.hookAfter(m) { _, result ->
+                    val result = chain.proceed()
                     lastInstallSessionTime = SystemClock.elapsedRealtime()
                     val sessionId = result as? Int ?: -1
-                    if (sessionId > 0 && isFeatureActive(isSignatureBypassEnabled, signatureTimestamp)) {
+                    if (sessionId > 0 && isFeatureActiveMonotonic(isSignatureBypassEnabled, signatureTimestamp, signatureElapsedAnchorMs)) {
                         activeInstallSessions[sessionId] = SystemClock.elapsedRealtime()
                         Logger.i(TAG, "Session", "Tracked active install session ID: $sessionId")
                     }
+                    result
                 }
             }
 
-            piClass.declaredMethods.filter { it.name == "abandonSession" || it.name == "cleanupSession" }.forEach { m ->
+            piClass.declaredMethods.filter {
+                (it.name == "abandonSession" || it.name == "cleanupSession" || it.name == "destroySession") &&
+                    !Modifier.isAbstract(it.modifiers)
+            }.forEach { m ->
                 module.hookBefore(m) { chain ->
                     val sessionId = chain.args.getOrNull(0) as? Int ?: -1
-                    if (sessionId > 0) {
-                        activeInstallSessions.remove(sessionId)
+                    if (sessionId > 0 && activeInstallSessions.remove(sessionId) != null) {
                         Logger.i(TAG, "Session", "Removed install session ID: $sessionId")
                     }
                 }
@@ -293,6 +356,33 @@ object PackageManagerHook : FeatureHook {
                 Logger.d(TAG, "Probe", "PackageInstallerService absent in ClassLoader")
             } else {
                 Logger.e(TAG, "SectionA", "PackageInstallerService hook failed", e)
+            }
+        }
+
+        runCatching {
+            val sessionClass = realClassLoader.loadClass("com.android.server.pm.PackageInstallerSession")
+            sessionClass.declaredMethods.filter {
+                (it.name == "dispatchSessionFinished" || it.name == "destroy") &&
+                    !Modifier.isAbstract(it.modifiers)
+            }.forEach { m ->
+                module.hookAfter(m) { chain, _ ->
+                    val session = chain.thisObject ?: return@hookAfter
+                    val sessionId = runCatching {
+                        val field = session.javaClass.getDeclaredField("sessionId").apply { isAccessible = true }
+                        field.getInt(session)
+                    }.onFailure { e ->
+                        Logger.d(TAG, "Probe", "Session ID field absent during cleanup hook: ${e.message}")
+                    }.getOrNull() ?: -1
+                    if (sessionId > 0 && activeInstallSessions.remove(sessionId) != null) {
+                        Logger.i(TAG, "Session", "Cleared completed install session ID: $sessionId")
+                    }
+                }
+            }
+        }.onFailure { e ->
+            if (e is ClassNotFoundException) {
+                Logger.d(TAG, "Probe", "PackageInstallerSession absent in ClassLoader")
+            } else {
+                Logger.e(TAG, "SectionA", "PackageInstallerSession cleanup hook failed", e)
             }
         }
 
@@ -308,8 +398,8 @@ object PackageManagerHook : FeatureHook {
                         it.name == "checkDowngrade" || it.name == "isDowngradePermitted"
                     }.forEach { m ->
                         module.hook(m).intercept { chain ->
-                            lastInstallSessionTime = SystemClock.elapsedRealtime()
-                            if (isFeatureActive(isDowngradeEnabled, downgradeTimestamp)) {
+                            if (isDowngradeActiveNow()) {
+                                lastInstallSessionTime = SystemClock.elapsedRealtime()
                                 Logger.i(TAG, "Active", "Bypassing $className#${m.name}")
                                 if (m.returnType == Boolean::class.javaPrimitiveType || m.returnType == Boolean::class.java) {
                                     return@intercept true
@@ -422,7 +512,11 @@ object PackageManagerHook : FeatureHook {
                 it.name == "checkSignatures" && !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    val isActive = shouldBypassSignature(isSignatureBypassActiveForInstall(), isInInstallVerification())
+                    // Short-circuit before clock/Map/ThreadLocal evaluation on normal non-bypass queries.
+                    if (!isSignatureBypassEnabled || !isInInstallVerification()) {
+                        return@intercept chain.proceed()
+                    }
+                    val isActive = shouldBypassSignature(isSignatureBypassActiveForInstall(), true)
 
                     if (isActive != lastSignatureActiveState) {
                         lastSignatureActiveState = isActive
@@ -451,7 +545,10 @@ object PackageManagerHook : FeatureHook {
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    if (shouldBypassSignature(isSignatureBypassActiveForInstall(), isInInstallVerification())) {
+                    if (!isSignatureBypassEnabled || !isInInstallVerification()) {
+                        return@intercept chain.proceed()
+                    }
+                    if (shouldBypassSignature(isSignatureBypassActiveForInstall(), true)) {
                         Logger.i(TAG, "Active", "Bypassed PackageManagerServiceUtils#compareSignatures")
                         0
                     } else {
@@ -483,7 +580,10 @@ object PackageManagerHook : FeatureHook {
                     !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    if (shouldBypassSignature(isSignatureBypassActiveForInstall(), isInInstallVerification())) {
+                    if (!isSignatureBypassEnabled || !isInInstallVerification()) {
+                        return@intercept chain.proceed()
+                    }
+                    if (shouldBypassSignature(isSignatureBypassActiveForInstall(), true)) {
                         Logger.d(TAG, "Active", "Bypassed SigningDetails#${m.name}")
                         true
                     } else {

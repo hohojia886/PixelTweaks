@@ -25,6 +25,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.util.Collections
 
 /**
  * Injects a persistent "Clear all" action button into the Pixel Launcher Overview / Recents action bar.
@@ -39,9 +40,14 @@ object ClearAllButtonHook : FeatureHook {
 
     private const val TAG = "ClearAll"
 
-    private var clearAllButtonRef: WeakReference<TextView>? = null
+    private val clearAllButtonRefs = Collections.synchronizedList(mutableListOf<WeakReference<TextView>>())
     @Volatile internal var isEnabled = true
     private var dismissAllTasksMethod: Method? = null
+    private var cachedPackageName: String? = null
+    private var cachedScreenshotId = 0
+    private var cachedSelectId = 0
+    private var cachedIconId = 0
+    private var cachedClearAllText = "Clear all"
 
     /**
      * Installs Recents / Overview action bar hooks inside the Launcher process.
@@ -55,7 +61,9 @@ object ClearAllButtonHook : FeatureHook {
         ctx.settings.observe(setOf(PreferenceKeys.ENABLE_CLEAR_ALL)) {
             applySettingsSnapshot(ctx.settings)
             Logger.i(TAG, "Sync", "Setting [enable_clear_all] updated to $isEnabled")
-            clearAllButtonRef?.get()?.post { updateButtonVisibility() }
+            iterateButtons { button ->
+                button.post { updateButtonVisibility() }
+            }
         }
 
         runCatching {
@@ -99,31 +107,70 @@ object ClearAllButtonHook : FeatureHook {
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
         isEnabled = true
-        clearAllButtonRef = null
+        clearAllButtonRefs.clear()
         dismissAllTasksMethod = null
+        cachedPackageName = null
+        cachedScreenshotId = 0
+        cachedSelectId = 0
+        cachedIconId = 0
+        cachedClearAllText = "Clear all"
+    }
+
+    private fun ensureLauncherResourcesCached(context: Context) {
+        val pkg = context.packageName
+        if (cachedPackageName == pkg) return
+        val res = context.resources
+        cachedScreenshotId = res.getIdentifier("action_screenshot", "id", pkg)
+        cachedSelectId = res.getIdentifier("action_select", "id", pkg)
+        val clearAllStrId = res.getIdentifier("recents_clear_all", "string", pkg)
+            .let { if (it == 0) res.getIdentifier("clear_all", "string", "android") else it }
+        cachedClearAllText = if (clearAllStrId != 0) {
+            runCatching { res.getString(clearAllStrId) }.getOrNull() ?: "Clear all"
+        } else {
+            "Clear all"
+        }
+        cachedIconId = res.getIdentifier("ic_close", "drawable", "android")
+            .let { if (it == 0) res.getIdentifier("ic_delete", "drawable", "android") else it }
+        cachedPackageName = pkg
+    }
+
+    private fun iterateButtons(action: (TextView) -> Unit) {
+        synchronized(clearAllButtonRefs) {
+            val iterator = clearAllButtonRefs.iterator()
+            while (iterator.hasNext()) {
+                val button = iterator.next().get()
+                if (button == null) {
+                    iterator.remove()
+                } else {
+                    action(button)
+                }
+            }
+        }
     }
 
     private fun injectButton(parent: FrameLayout, recentsViewClass: Class<*>) {
         val context = parent.context
-        if (parent.findViewWithTag<View>("pxtk_clear_all") != null) return
+        val existing = parent.findViewWithTag<TextView>("pxtk_clear_all")
+        if (existing != null) {
+            synchronized(clearAllButtonRefs) {
+                if (clearAllButtonRefs.none { it.get() == existing }) {
+                    clearAllButtonRefs.add(WeakReference(existing))
+                }
+            }
+            return
+        }
 
+        ensureLauncherResourcesCached(context)
         val isTablet = isTabletMode(context)
         val res = context.resources
-        val screenshotId = res.getIdentifier("action_screenshot", "id", context.packageName)
-        val selectId = res.getIdentifier("action_select", "id", context.packageName)
-
-        val screenshotBtn = if (screenshotId != 0) parent.findViewById<View>(screenshotId) else null
-        val selectBtn = if (selectId != 0) parent.findViewById<View>(selectId) else null
+        val screenshotBtn = if (cachedScreenshotId != 0) parent.findViewById<View>(cachedScreenshotId) else null
+        val selectBtn = if (cachedSelectId != 0) parent.findViewById<View>(cachedSelectId) else null
 
         val usePillStyle = isTablet || (screenshotBtn !is TextView)
 
-        val clearAllStrId = res.getIdentifier("recents_clear_all", "string", context.packageName)
-            .let { if (it == 0) res.getIdentifier("clear_all", "string", "android") else it }
-        val clearAllText = if (clearAllStrId != 0) runCatching { res.getString(clearAllStrId) }.getOrNull() ?: "Clear all" else "Clear all"
-
         val button = TextView(context).apply {
             tag = "pxtk_clear_all"
-            text = clearAllText
+            text = cachedClearAllText
             gravity = Gravity.CENTER
             isAllCaps = false
 
@@ -140,11 +187,8 @@ object ClearAllButtonHook : FeatureHook {
                 includeFontPadding = screenshotBtn.includeFontPadding
                 compoundDrawablePadding = screenshotBtn.compoundDrawablePadding
 
-                val iconId = res.getIdentifier("ic_close", "drawable", "android")
-                    .let { if (it == 0) res.getIdentifier("ic_delete", "drawable", "android") else it }
-
-                if (iconId != 0) {
-                    val icon = ResourcesCompat.getDrawable(res, iconId, context.theme)?.mutate()
+                if (cachedIconId != 0) {
+                    val icon = ResourcesCompat.getDrawable(res, cachedIconId, context.theme)?.mutate()
                     icon?.let {
                         val size = (textSize * 1.2).toInt()
                         it.setBounds(0, 0, size, size)
@@ -238,7 +282,9 @@ object ClearAllButtonHook : FeatureHook {
             Logger.i(TAG, "Success", "Button integrated with style from [action_screenshot]")
         }
 
-        clearAllButtonRef = WeakReference(button)
+        synchronized(clearAllButtonRefs) {
+            clearAllButtonRefs.add(WeakReference(button))
+        }
         button.visibility = if (isEnabled && parent.isVisible) View.VISIBLE else View.GONE
     }
 
@@ -259,9 +305,10 @@ object ClearAllButtonHook : FeatureHook {
     }
 
     private fun updateButtonVisibility(systemVisibility: Int? = null) {
-        val button = clearAllButtonRef?.get() ?: return
-        val visibility = systemVisibility ?: (button.parent as? View)?.visibility ?: View.VISIBLE
-        button.visibility = if (isEnabled && (visibility == View.VISIBLE)) View.VISIBLE else View.GONE
+        iterateButtons { button ->
+            val visibility = systemVisibility ?: (button.parent as? View)?.visibility ?: View.VISIBLE
+            button.visibility = if (isEnabled && (visibility == View.VISIBLE)) View.VISIBLE else View.GONE
+        }
     }
 
     private fun dp(context: Context, value: Int): Int =

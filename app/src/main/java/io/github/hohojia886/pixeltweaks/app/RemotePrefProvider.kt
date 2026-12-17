@@ -28,32 +28,24 @@ class RemotePrefProvider : ContentProvider() {
         private val ALLOWED_EXTERNAL_WRITE_KEYS = setOf(
             PreferenceKeys.EXPECTED_PASS_LEN,
             PreferenceKeys.IS_FIRST_UNLOCK_DONE,
-            PreferenceKeys.EXTRA_KEY,
-            PreferenceKeys.EXTRA_VALUE,
-            PreferenceKeys.EXTRA_BATTERY_CYCLES,
-            PreferenceKeys.EXTRA_BATTERY_RATED,
-            PreferenceKeys.EXTRA_BATTERY_ESTIMATED,
-            PreferenceKeys.EXTRA_BATTERY_HEALTH_CAP_INDEX,
-            PreferenceKeys.EXTRA_BATTERY_OVERALL_HEALTH,
-            PreferenceKeys.EXTRA_BATTERY_TEMP,
-            PreferenceKeys.EXTRA_BATTERY_RESISTANCE_AVG,
-            PreferenceKeys.EXTRA_BATTERY_RESISTANCE_NOW,
-            PreferenceKeys.EXTRA_BATTERY_HEALTH_IMP_INDEX,
-            PreferenceKeys.EXTRA_BATTERY_SERIAL_NUMBER,
-            PreferenceKeys.EXTRA_BATTERY_FIRST_USAGE,
-            PreferenceKeys.EXTRA_BATTERY_AGE,
-            PreferenceKeys.EXTRA_BATTERY_AAFV_OFFSET,
         )
 
         private val TRUSTED_PACKAGES = setOf(
             IpcContract.SYSTEMUI_PACKAGE,
-            "com.google.android.dialer",
-            "com.android.dialer",
             "com.google.android.apps.nexuslauncher",
             "com.google.android.launcher",
             "com.android.launcher3",
             "android",
         )
+
+        /** Validates external non-module writes against the strict key and type/range policy. */
+        internal fun isValidExternalWrite(key: String, value: Any?): Boolean {
+            return when (key) {
+                PreferenceKeys.EXPECTED_PASS_LEN -> value is Int && value in 4..16
+                PreferenceKeys.IS_FIRST_UNLOCK_DONE -> value is Boolean
+                else -> false
+            }
+        }
     }
 
     override fun onCreate(): Boolean = true
@@ -163,16 +155,22 @@ class RemotePrefProvider : ContentProvider() {
 
         prefs.edit(commit = true) {
             extras?.keySet()?.forEach { key ->
-                if (!filterKeys || key in ALLOWED_EXTERNAL_WRITE_KEYS) {
-                    when (val value = extras.get(key)) {
+                val value = extras.get(key)
+                if (!filterKeys) {
+                    when (value) {
                         is Boolean -> putBoolean(key, value)
                         is Int -> putInt(key, value)
                         is Float -> putFloat(key, value)
                         is Long -> putLong(key, value)
                         is String -> putString(key, value)
                     }
+                } else if (key in ALLOWED_EXTERNAL_WRITE_KEYS && isValidExternalWrite(key, value)) {
+                    when (value) {
+                        is Boolean -> putBoolean(key, value)
+                        is Int -> putInt(key, value)
+                    }
                 } else {
-                    Logger.e(TAG, "Blocked", "Blocked external write to restricted key: $key")
+                    Logger.e(TAG, "Blocked", "Blocked external write to key=$key with value=$value")
                 }
             }
         }

@@ -13,6 +13,17 @@ object BatteryColorManager {
     val COLOR_ORANGE_YELLOW: Int = "#FF9500".toColorInt()
     val COLOR_GREEN: Int = "#00E676".toColorInt()
 
+    // Reuse a per-thread 3-element HSV buffer to avoid FloatArray heap churn during animations.
+    private val hsvBuffer: ThreadLocal<FloatArray> = ThreadLocal.withInitial { FloatArray(3) }
+
+    private fun hsvToColor(hue: Float): Int {
+        val hsv = checkNotNull(hsvBuffer.get())
+        hsv[0] = hue
+        hsv[1] = 0.85f
+        hsv[2] = 1.0f
+        return Color.HSVToColor(hsv)
+    }
+
     /**
      * Resolves the exact ARGB color for the Energy Ring around the camera cutout.
      *
@@ -24,7 +35,7 @@ object BatteryColorManager {
      */
     fun getRingColor(isCharging: Boolean, isPowerSave: Boolean, level: Int, animHue: Float): Int {
         return when {
-            isCharging -> Color.HSVToColor(floatArrayOf(animHue, 0.85f, 1.0f))
+            isCharging -> hsvToColor(animHue)
             level <= 10 -> COLOR_RED
             isPowerSave -> COLOR_ORANGE_YELLOW
             else -> COLOR_GREEN
@@ -43,7 +54,7 @@ object BatteryColorManager {
      */
     fun getPercentTextColor(isCharging: Boolean, isPowerSave: Boolean, level: Int, animHue: Float, defaultTint: Int): Int {
         return when {
-            isCharging -> Color.HSVToColor(floatArrayOf(animHue, 0.85f, 1.0f))
+            isCharging -> hsvToColor(animHue)
             level <= 10 -> COLOR_RED
             isPowerSave -> COLOR_ORANGE_YELLOW
             else -> defaultTint

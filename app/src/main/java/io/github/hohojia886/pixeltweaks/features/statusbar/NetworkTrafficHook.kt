@@ -9,11 +9,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.TrafficStats
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +26,7 @@ import android.widget.TextView
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
 import io.github.hohojia886.pixeltweaks.core.ui.StatusBarTintManager
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
@@ -33,20 +37,23 @@ import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfter
 import java.lang.ref.WeakReference
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Adds a real-time upload and download network speed indicator to the SystemUI status bar.
  *
- * Injects a compact 2-line [TrafficView] next to the status bar Clock, driven by a background
- * [TrafficStats] polling thread and synchronized with [StatusBarTintManager].
+ * Injects a compact 2-line [TrafficView] next to the status bar Clock, driven by an event-gated
+ * background [TrafficStats] polling thread and synchronized with [StatusBarTintManager] and
+ * [SystemUiEventHub].
  */
 object NetworkTrafficHook : FeatureHook {
 
     override val name = "NetworkTraffic"
     override val targets = setOf(ProcessTarget.SYSTEM_UI)
 
-    private const val KB = 1000
+    private const val KB = 1000L
     private const val MB = KB * KB
+    private const val GB = MB * KB
     private const val TAG = "Traffic"
 
     private val WATCHED_KEYS = setOf(
@@ -62,11 +69,35 @@ object NetworkTrafficHook : FeatureHook {
     @Volatile internal var updateInterval = 1000L
     @Volatile internal var autoHideThreshold = 1024L
     @Volatile internal var fontSizeSp = 8f
+    @Volatile internal var isScreenOn = true
+    @Volatile internal var hasActiveNetwork = true
+    @Volatile internal var isPausedForKeyguard = false
     @Volatile private var currentTint = Color.WHITE
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var workerHandler: Handler? = null
     @Volatile private var isPolling = false
+
+    private val monitorsRegistered = AtomicBoolean(false)
+    private var networkCallbackRef: ConnectivityManager.NetworkCallback? = null
+    private var connectivityManagerRef: ConnectivityManager? = null
+    private var cachedStartSideContentId = 0
+    private var cachedStartSideExceptHeadsUpId = 0
+    private var resourceIdsCached = false
+
+    private val screenListener: (Boolean) -> Unit = { screenOn ->
+        isScreenOn = screenOn
+        if (screenOn) {
+            val viewContext = firstLiveViewContext()
+            isPausedForKeyguard = viewContext?.let { isKeyguardLocked(it) } ?: false
+        }
+        evaluatePollingState()
+    }
+
+    private val userPresentListener: () -> Unit = {
+        isPausedForKeyguard = false
+        evaluatePollingState()
+    }
 
     private val poller = object : Runnable {
         private var lastRxBytes = -1L
@@ -76,49 +107,56 @@ object NetworkTrafficHook : FeatureHook {
         private var lastTxSpeed = -1L
 
         fun reset() {
-            lastRxBytes = TrafficStats.getTotalRxBytes()
-            lastTxBytes = TrafficStats.getTotalTxBytes()
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            val unsupported = TrafficStats.UNSUPPORTED.toLong()
+            lastRxBytes = if (rx == unsupported || rx < 0L) -1L else rx
+            lastTxBytes = if (tx == unsupported || tx < 0L) -1L else tx
             lastTime = SystemClock.elapsedRealtime()
             lastRxSpeed = -1L
             lastTxSpeed = -1L
         }
 
         override fun run() {
-            if (!isEnabled || !isPolling) return
+            if (!shouldPoll() || !isPolling) return
 
-            var firstView: TrafficView? = null
-            synchronized(trafficViews) {
-                val iterator = trafficViews.iterator()
-                while (iterator.hasNext()) {
-                    val view = iterator.next().get()
-                    if (view != null) {
-                        firstView = view
-                        break
-                    } else {
-                        iterator.remove()
-                    }
-                }
-            }
-
+            val firstView = firstLiveView()
             if (firstView == null) {
                 stopPolling()
                 return
             }
 
-            val km = firstView.context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-            if (km?.isKeyguardLocked == true) {
+            if (isKeyguardLocked(firstView.context)) {
+                isPausedForKeyguard = true
+                stopPolling()
                 uiHandler.post {
                     iterateViews { view -> if (view.visibility != View.GONE) view.visibility = View.GONE }
                 }
-                workerHandler?.postDelayed(this, updateInterval)
                 return
             }
 
             val now = SystemClock.elapsedRealtime()
+            val unsupported = TrafficStats.UNSUPPORTED.toLong()
             val newRx = TrafficStats.getTotalRxBytes()
             val newTx = TrafficStats.getTotalTxBytes()
-            val deltaTimeMs = (now - lastTime).coerceAtLeast(1)
 
+            if (newRx == unsupported || newTx == unsupported || newRx < 0L || newTx < 0L) {
+                lastRxBytes = -1L
+                lastTxBytes = -1L
+                lastTime = now
+                workerHandler?.postDelayed(this, updateInterval)
+                return
+            }
+
+            if (lastRxBytes < 0L || lastTxBytes < 0L || newRx < lastRxBytes || newTx < lastTxBytes) {
+                lastRxBytes = newRx
+                lastTxBytes = newTx
+                lastTime = now
+                workerHandler?.postDelayed(this, updateInterval)
+                return
+            }
+
+            val deltaTimeMs = (now - lastTime).coerceAtLeast(1L)
             val rxSpeed = (((newRx - lastRxBytes) * 1000L) / deltaTimeMs).coerceAtLeast(0L)
             val txSpeed = (((newTx - lastTxBytes) * 1000L) / deltaTimeMs).coerceAtLeast(0L)
 
@@ -134,7 +172,7 @@ object NetworkTrafficHook : FeatureHook {
                     iterateViews { view ->
                         if ((autoHideThreshold > 0) && (rxSpeed < autoHideThreshold) && (txSpeed < autoHideThreshold)) {
                             if (view.visibility != View.GONE) view.visibility = View.GONE
-                        } else if (isEnabled) {
+                        } else if (shouldPoll()) {
                             if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
                             view.setSpeeds(txSpeed, rxSpeed)
                         }
@@ -163,7 +201,11 @@ object NetworkTrafficHook : FeatureHook {
             if (PreferenceKeys.NETWORK_TRAFFIC_FONT_SIZE in event.changedKeys) {
                 uiHandler.post { iterateViews { it.updateFontSize(fontSizeSp) } }
             }
-            updateState()
+            evaluatePollingState()
+        }
+
+        ctx.runtime.onContextReady { app ->
+            ensureEnvironmentMonitors(app)
         }
 
         runCatching {
@@ -174,6 +216,7 @@ object NetworkTrafficHook : FeatureHook {
                     runCatching {
                         val clock = chain.thisObject as View
                         ProcessRuntime.notifyContextAvailable(clock.context)
+                        ensureEnvironmentMonitors(clock.context)
                         if (isStatusBarClock(clock)) {
                             (clock.parent as? ViewGroup)?.let { parent ->
                                 attachToClock(clock, parent)
@@ -199,6 +242,12 @@ object NetworkTrafficHook : FeatureHook {
         }
     }
 
+    /** Returns `true` only when the feature is enabled, display is interactive, unlocked, and online. */
+    internal fun shouldPoll(): Boolean = isEnabled && isScreenOn && hasActiveNetwork && !isPausedForKeyguard
+
+    /** Formats a raw byte-per-second throughput into compact `B`, `K`, `M`, or `G` display tokens. */
+    internal fun formatSpeedForTest(bytesPerSec: Long): String = formatSpeed(bytesPerSec)
+
     /** Updates volatile fields directly from [settings]. Exposed for unit tests. */
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
         isEnabled = settings.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)
@@ -213,13 +262,98 @@ object NetworkTrafficHook : FeatureHook {
     /** Resets singleton state for deterministic unit testing. */
     internal fun resetForTest() {
         stopPolling()
+        val cm = connectivityManagerRef
+        val cb = networkCallbackRef
+        if (cm != null && cb != null) {
+            runCatching { cm.unregisterNetworkCallback(cb) }.onFailure { throwable ->
+                Logger.d(TAG, "Cleanup", "Network callback unregister skipped: ${throwable.message}")
+            }
+        }
+        connectivityManagerRef = null
+        networkCallbackRef = null
+        SystemUiEventHub.removeScreenListener(screenListener)
+        SystemUiEventHub.removeUserPresentListener(userPresentListener)
+        monitorsRegistered.set(false)
         isEnabled = true
         updateInterval = 1000L
         autoHideThreshold = 1024L
         fontSizeSp = 8f
+        isScreenOn = true
+        hasActiveNetwork = true
+        isPausedForKeyguard = false
         currentTint = Color.WHITE
+        cachedStartSideContentId = 0
+        cachedStartSideExceptHeadsUpId = 0
+        resourceIdsCached = false
         trafficViews.clear()
     }
+
+    private fun ensureEnvironmentMonitors(context: Context) {
+        if (!monitorsRegistered.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext ?: context
+        SystemUiEventHub.ensureRegistered(appCtx)
+        isScreenOn = SystemUiEventHub.isScreenOn
+        isPausedForKeyguard = isKeyguardLocked(appCtx)
+        SystemUiEventHub.addScreenListener(screenListener)
+        SystemUiEventHub.addUserPresentListener(userPresentListener)
+
+        runCatching {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) {
+                hasActiveNetwork = cm.activeNetwork != null
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        if (!hasActiveNetwork) {
+                            hasActiveNetwork = true
+                            evaluatePollingState()
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        val stillOnline = cm.activeNetwork != null
+                        if (hasActiveNetwork != stillOnline) {
+                            hasActiveNetwork = stillOnline
+                            evaluatePollingState()
+                        }
+                    }
+                }
+                cm.registerDefaultNetworkCallback(callback)
+                connectivityManagerRef = cm
+                networkCallbackRef = callback
+            }
+        }.onFailure { throwable ->
+            // Keep polling operational when ConnectivityManager access is unavailable in restricted contexts.
+            hasActiveNetwork = true
+            Logger.d(TAG, "InitProbe", "Default network callback registration skipped: ${throwable.message}")
+        }
+
+        evaluatePollingState()
+    }
+
+    private fun isKeyguardLocked(context: Context): Boolean {
+        val km = runCatching {
+            context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        }.onFailure { throwable ->
+            Logger.d(TAG, "Probe", "KeyguardManager probe failed: ${throwable.message}")
+        }.getOrNull()
+        return km?.isKeyguardLocked == true
+    }
+
+    private fun firstLiveView(): TrafficView? {
+        synchronized(trafficViews) {
+            val iterator = trafficViews.iterator()
+            while (iterator.hasNext()) {
+                val view = iterator.next().get()
+                if (view != null) {
+                    return view
+                }
+                iterator.remove()
+            }
+        }
+        return null
+    }
+
+    private fun firstLiveViewContext(): Context? = firstLiveView()?.context
 
     private fun iterateViews(action: (TrafficView) -> Unit) {
         synchronized(trafficViews) {
@@ -237,7 +371,7 @@ object NetworkTrafficHook : FeatureHook {
 
     @Synchronized
     private fun startPolling() {
-        if (isPolling) return
+        if (!shouldPoll() || isPolling) return
         if (workerHandler == null) {
             val thread = HandlerThread("PXTK_TrafficWorker")
             thread.start()
@@ -252,6 +386,28 @@ object NetworkTrafficHook : FeatureHook {
     private fun stopPolling() {
         isPolling = false
         workerHandler?.removeCallbacks(poller)
+    }
+
+    internal fun evaluatePollingState() {
+        if (shouldPoll()) {
+            startPolling()
+            uiHandler.post {
+                iterateViews { view ->
+                    if (view.visibility != View.VISIBLE && autoHideThreshold == 0L) {
+                        view.visibility = View.VISIBLE
+                    }
+                }
+            }
+        } else {
+            stopPolling()
+            uiHandler.post {
+                iterateViews { view ->
+                    if (view.visibility != View.GONE) {
+                        view.visibility = View.GONE
+                    }
+                }
+            }
+        }
     }
 
     private fun isStatusBarClock(clock: View): Boolean {
@@ -271,13 +427,13 @@ object NetworkTrafficHook : FeatureHook {
 
     private fun attachToClock(clock: View, clockParent: ViewGroup) {
         val context = clock.context
-        val res = context.resources
-        val pkg = "com.android.systemui"
-
-        val targetIds = listOf(
-            res.getIdentifier("status_bar_start_side_content", "id", pkg),
-            res.getIdentifier("status_bar_start_side_except_heads_up", "id", pkg),
-        ).filter { it != 0 }
+        if (!resourceIdsCached) {
+            val res = context.resources
+            val pkg = "com.android.systemui"
+            cachedStartSideContentId = res.getIdentifier("status_bar_start_side_content", "id", pkg)
+            cachedStartSideExceptHeadsUpId = res.getIdentifier("status_bar_start_side_except_heads_up", "id", pkg)
+            resourceIdsCached = true
+        }
 
         var current: View = clock
         var targetContainer: ViewGroup? = null
@@ -285,7 +441,9 @@ object NetworkTrafficHook : FeatureHook {
         while (current.parent is ViewGroup) {
             val parent = current.parent as ViewGroup
             val name = parent.javaClass.name
-            if (targetIds.contains(parent.id)) {
+            if ((cachedStartSideContentId != 0 && parent.id == cachedStartSideContentId) ||
+                (cachedStartSideExceptHeadsUpId != 0 && parent.id == cachedStartSideExceptHeadsUpId)
+            ) {
                 targetContainer = parent
                 break
             }
@@ -313,12 +471,13 @@ object NetworkTrafficHook : FeatureHook {
                     trafficViews.add(WeakReference(existingView))
                 }
             }
+            evaluatePollingState()
             return
         }
 
         val trafficView = TrafficView(context).apply {
             tag = "pixeltweaks_traffic"
-            visibility = if (isEnabled) View.VISIBLE else View.GONE
+            visibility = if (shouldPoll()) View.VISIBLE else View.GONE
             updateStyle(fontSizeSp, currentTint)
         }
 
@@ -350,7 +509,7 @@ object NetworkTrafficHook : FeatureHook {
         container.addView(trafficView, -1, params)
         synchronized(trafficViews) { trafficViews.add(WeakReference(trafficView)) }
         (clock as? TextView)?.let { applyTint(it.currentTextColor) }
-        startPolling()
+        evaluatePollingState()
         Logger.i(TAG, "Success", "Precision-injected to ${container.javaClass.simpleName}")
     }
 
@@ -359,68 +518,94 @@ object NetworkTrafficHook : FeatureHook {
         uiHandler.post { iterateViews { it.updateColor(currentTint) } }
     }
 
-    private fun updateState() {
-        if (isEnabled) startPolling() else stopPolling()
-        uiHandler.post {
-            val visibility = if (isEnabled) View.VISIBLE else View.GONE
-            iterateViews { it.visibility = visibility }
+    private fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
+    private fun formatSpeed(bytesPerSec: Long): String {
+        return when {
+            bytesPerSec >= GB -> formatValue(bytesPerSec, GB, "G")
+            bytesPerSec >= MB -> formatValue(bytesPerSec, MB, "M")
+            bytesPerSec >= KB -> formatValue(bytesPerSec, KB, "K")
+            else -> "$bytesPerSec B"
         }
     }
 
-    private fun dp(context: Context, value: Int): Int =
-        (value * context.resources.displayMetrics.density).toInt()
+    private fun formatValue(bytes: Long, unit: Long, suffix: String): String {
+        val integral = bytes / unit
+        return if (integral >= 10) {
+            "$integral$suffix"
+        } else {
+            val decimal = ((bytes * 10) / unit) % 10
+            "$integral.$decimal$suffix"
+        }
+    }
 
     @SuppressLint("ViewConstructor")
     private class TrafficView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            // Use tabular numerals so per-second digit changes do not shift horizontal metrics.
+            fontFeatureSettings = "tnum"
         }
 
         private var txText = "0 B"
         private var rxText = "0 B"
         private var fontSizePx = 0f
+        private var cachedWidthPx = 0
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             updateColor(StatusBarTintManager.currentTint)
-            startPolling()
+            evaluatePollingState()
         }
 
         fun updateStyle(sizeSp: Float, color: Int) {
-            fontSizePx = sizeSp * resources.displayMetrics.scaledDensity
+            fontSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, resources.displayMetrics)
             paint.textSize = fontSizePx
             paint.color = color
+            recomputeBaselineWidth()
             requestLayout()
             invalidate()
         }
 
         fun updateColor(color: Int) {
+            if (paint.color == color) return
             paint.color = color
             invalidate()
         }
 
         fun updateFontSize(sizeSp: Float) {
-            fontSizePx = sizeSp * resources.displayMetrics.scaledDensity
+            fontSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, resources.displayMetrics)
             paint.textSize = fontSizePx
+            recomputeBaselineWidth()
             requestLayout()
             invalidate()
         }
 
         fun setSpeeds(tx: Long, rx: Long) {
-            txText = formatSpeed(tx)
-            rxText = formatSpeed(rx)
-            requestLayout()
+            val nextTx = formatSpeed(tx)
+            val nextRx = formatSpeed(rx)
+            if (nextTx == txText && nextRx == rxText) return
+            txText = nextTx
+            rxText = nextRx
+            val neededWidth = (maxOf(paint.measureText(txText), paint.measureText(rxText)).toInt()) + 8
+            if (neededWidth > cachedWidthPx || width == 0) {
+                cachedWidthPx = maxOf(cachedWidthPx, neededWidth)
+                requestLayout()
+            }
             invalidate()
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val txWidth = paint.measureText(txText)
-            val rxWidth = paint.measureText(rxText)
-            val maxWidth = maxOf(txWidth, rxWidth).toInt()
+            if (cachedWidthPx <= 0) {
+                recomputeBaselineWidth()
+            }
+            val currentTextWidth = (maxOf(paint.measureText(txText), paint.measureText(rxText)).toInt()) + 8
+            cachedWidthPx = maxOf(cachedWidthPx, currentTextWidth)
             val fm = paint.fontMetrics
             val fontHeight = fm.descent - fm.ascent
-            setMeasuredDimension(maxWidth + 8, (fontHeight * 2.2).toInt())
+            setMeasuredDimension(cachedWidthPx, (fontHeight * 2.2).toInt())
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -434,22 +619,13 @@ object NetworkTrafficHook : FeatureHook {
             canvas.drawText(rxText, centerX, startY + singleLineHeight, paint)
         }
 
-        private fun formatSpeed(bytesPerSec: Long): String {
-            return when {
-                bytesPerSec >= MB -> formatValue(bytesPerSec, MB, "M")
-                bytesPerSec >= KB -> formatValue(bytesPerSec, KB, "K")
-                else -> "$bytesPerSec B"
-            }
-        }
-
-        private fun formatValue(bytes: Long, unit: Int, suffix: String): String {
-            val integral = bytes / unit
-            return if (integral >= 10) {
-                "$integral$suffix"
-            } else {
-                val decimal = ((bytes * 10) / unit) % 10
-                "$integral.$decimal$suffix"
-            }
+        private fun recomputeBaselineWidth() {
+            val maxSampleWidth = maxOf(
+                paint.measureText("888 B"),
+                paint.measureText("888K"),
+                paint.measureText("88.8M"),
+            )
+            cachedWidthPx = maxSampleWidth.toInt() + 8
         }
     }
 }

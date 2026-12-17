@@ -168,4 +168,29 @@ class BatteryPercentHookTest {
         assertTrue(suppressor.isShadeHeaderBatteryInfoMethodName("BatteryInfo\$default"))
         assertFalse(suppressor.isShadeHeaderBatteryInfoMethodName("CollapsedShadeHeader"))
     }
+
+    @Test
+    fun testChargingPulseAnimationRespectsFeatureToggleAndScreenState() {
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
+        val appCtx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        BatteryPercentHook.isEnabled = false
+        BatteryPercentHook.stateController.registerReceiver(appCtx)
+
+        val chargingState = io.github.hohojia886.pixeltweaks.core.system.SystemBatteryState(
+            level = 55,
+            isCharging = true,
+            status = android.os.BatteryManager.BATTERY_STATUS_CHARGING,
+            plugged = android.os.BatteryManager.BATTERY_PLUGGED_AC,
+        )
+        BatteryPercentHook.stateController.handleBatteryState(chargingState, forcePulseSync = true)
+        assertFalse(BatteryPercentHook.stateController.isPulsingForTest)
+
+        BatteryPercentHook.isEnabled = true
+        BatteryPercentHook.stateController.syncAnimationState()
+        assertTrue(BatteryPercentHook.stateController.isPulsingForTest)
+
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.dispatchScreenStateForTest(false)
+        assertFalse(BatteryPercentHook.stateController.isPulsingForTest)
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
+    }
 }

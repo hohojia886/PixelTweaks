@@ -74,4 +74,37 @@ class EnergyRingHookTest {
 
         assertTrue(EnergyRingHook.isEnabled)
     }
+
+    @Test
+    fun testEnergyRingViewUsesHardwareLayerAndHidesInLandscape() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val portraitConfig = android.content.res.Configuration(ctx.resources.configuration).apply {
+            orientation = android.content.res.Configuration.ORIENTATION_PORTRAIT
+        }
+        val landscapeConfig = android.content.res.Configuration(ctx.resources.configuration).apply {
+            orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }
+
+        val view = EnergyRingView(ctx)
+        assertEquals(android.view.View.LAYER_TYPE_NONE, view.layerType)
+
+        view.dispatchConfigurationChanged(portraitConfig)
+        view.updateConfig(
+            enabled = true,
+            screenOn = true,
+            level = 75,
+            charging = false,
+            powerSave = false,
+            onlyCharge = false,
+            rotation = false,
+            offsetDp = 0f,
+            strokeDp = 2.0f,
+        )
+        assertTrue(view.shouldBeVisibleNow())
+        assertEquals(android.view.View.VISIBLE, view.visibility)
+
+        view.dispatchConfigurationChanged(landscapeConfig)
+        kotlin.test.assertFalse(view.shouldBeVisibleNow())
+        assertEquals(android.view.View.GONE, view.visibility)
+    }
 }

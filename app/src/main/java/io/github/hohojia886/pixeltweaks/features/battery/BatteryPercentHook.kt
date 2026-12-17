@@ -39,6 +39,7 @@ object BatteryPercentHook : FeatureHook {
         mainHandler = mainHandler,
         onTextChanged = { text, color -> viewInjector.updatePercentText(text, color) },
         onColorChanged = { color -> viewInjector.updatePercentTextColors(color) },
+        isEnabledProvider = { isEnabled },
     )
 
     internal val suppressor: StockBatterySuppressor = StockBatterySuppressor(
@@ -77,6 +78,7 @@ object BatteryPercentHook : FeatureHook {
             }
             isEnabled = newEnabled
             Logger.i(TAG, "Sync", "Setting [enable_statusbar_battery_percent] updated to $isEnabled")
+            stateController.syncAnimationState()
             updateViewVisibility()
         }
 
@@ -86,7 +88,10 @@ object BatteryPercentHook : FeatureHook {
             if (reconciledEnabled != isEnabled) {
                 isEnabled = reconciledEnabled
                 Logger.i(TAG, "Sync", "Context ready refresh: statusbarBatteryPercent=$isEnabled")
+                stateController.syncAnimationState()
                 updateViewVisibility()
+            } else {
+                stateController.syncAnimationState()
             }
         }
 
