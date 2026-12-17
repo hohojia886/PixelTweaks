@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">System &amp; Sicherheit</string>
-    <string name="category_interface">Oberfläche &amp; Statusleiste</string>
+    <string name="category_status_bar">Statusleiste</string>
+    <string name="category_interface">Oberfläche &amp; Schnelleinstellungen</string>
     <string name="category_interaction">Gesten &amp; Interaktionen</string>
-    <string name="category_quick_settings">Schnelleinstellungen</string>
     <string name="category_battery">Akku-Informationen</string>
     <string name="category_debug">Debug-Protokolle</string>
     <string name="category_others">Sonstiges</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi-Ausschalten erzwingen</string>
     <string name="qs_wifi_fix_summary">Wi-Fi beim Umschalten vollständig deaktivieren</string>
-    <string name="qs_data_fix">Direktes Umschalten der mobilen Daten</string>
-    <string name="qs_data_fix_summary">Daten ohne Bestätigungsdialog umschalten</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Unbeschränkte Screenshots</string>

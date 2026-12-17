@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">系統與安全</string>
-    <string name="category_interface">介面與狀態列</string>
+    <string name="category_status_bar">狀態列</string>
+    <string name="category_interface">介面與快捷設定</string>
     <string name="category_interaction">手勢與互動</string>
-    <string name="category_quick_settings">快捷設定</string>
     <string name="category_battery">電池資訊</string>
     <string name="category_debug">除錯日誌</string>
     <string name="category_others">其他</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">強制關閉 Wi-Fi</string>
     <string name="qs_wifi_fix_summary">切換時完全關閉 Wi-Fi</string>
-    <string name="qs_data_fix">行動數據直接切換</string>
-    <string name="qs_data_fix_summary">切換數據時免確認對話框</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">解除截圖限制</string>

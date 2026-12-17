@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Sistem &amp; Securitate</string>
-    <string name="category_interface">Interfață &amp; Bară de stare</string>
+    <string name="category_status_bar">Bară de stare</string>
+    <string name="category_interface">Interfață &amp; Setări rapide</string>
     <string name="category_interaction">Gesturi &amp; Interacțiuni</string>
-    <string name="category_quick_settings">Setări rapide</string>
     <string name="category_battery">Informații baterie</string>
     <string name="category_debug">Jurnale de depanare</string>
     <string name="category_others">Altele</string>
@@ -56,8 +56,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Oprește Wi-Fi forțat</string>
     <string name="qs_wifi_fix_summary">Oprește complet Wi-Fi la comutare</string>
-    <string name="qs_data_fix">Comutare directă date mobile</string>
-    <string name="qs_data_fix_summary">Comută datele fără dialog de confirmare</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturi de ecran fără restricții</string>

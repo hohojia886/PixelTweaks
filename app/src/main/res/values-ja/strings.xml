@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">システムとセキュリティ</string>
-    <string name="category_interface">UIとステータスバー</string>
+    <string name="category_status_bar">ステータスバー</string>
+    <string name="category_interface">UIとクイック設定</string>
     <string name="category_interaction">ジェスチャーと操作</string>
-    <string name="category_quick_settings">クイック設定</string>
     <string name="category_battery">バッテリー情報</string>
     <string name="category_debug">デバッグログ</string>
     <string name="category_others">その他</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fiを強制OFF</string>
     <string name="qs_wifi_fix_summary">切り替え時にWi-Fiを完全にオフにする</string>
-    <string name="qs_data_fix">モバイルデータダイレクト切替</string>
-    <string name="qs_data_fix_summary">確認ダイアログなしでデータを切り替え</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">スクリーンショット制限解除</string>

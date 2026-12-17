@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">시스템 및 보안</string>
-    <string name="category_interface">인터페이스 및 상태 표시줄</string>
+    <string name="category_status_bar">상태 표시줄</string>
+    <string name="category_interface">인터페이스 및 빠른 설정</string>
     <string name="category_interaction">제스처 및 상호작용</string>
-    <string name="category_quick_settings">빠른 설정</string>
     <string name="category_battery">배터리 정보</string>
     <string name="category_debug">디버그 로그</string>
     <string name="category_others">기타</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi 강제 끄기</string>
     <string name="qs_wifi_fix_summary">전환 시 Wi-Fi 완전 차단</string>
-    <string name="qs_data_fix">모바일 데이터 직접 전환</string>
-    <string name="qs_data_fix_summary">확인 창 없이 데이터 전환</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">스크린샷 제한 해제</string>

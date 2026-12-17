@@ -1,3 +1,14 @@
+### v1.4.0
+- 🏗️ **三層式架構全面重整（`core/` + `features/` + `app/`）**：將舊版 `v1.3.4` 備份至 `legacy-v1.3` 分支，並於 `main` 建立清楚分離的核心基礎層、領域功能層（`FeatureHook`）與配套 App 層，便於後續功能擴充與維護。
+- 🔄 **徹底修復 Hook 生命週期與跨框架設定讀寫失聯問題**：
+  - 改用 libxposed API 102 `onPackageReady`（確保取得 `AppComponentFactory` 後的最終 `ClassLoader` 並檢查 `param.isFirstPackage`），嚴格以 `isSystemServer` 區分 `system_server`。
+  - 以四重冪等 Context 生命週期錨點（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)：`Instrumentation.callApplicationOnCreate` + `ActivityThread.handleBindApplication` 反優化、`Application.attach`、`Application.onCreate` 子類別反優化與 UI View 自癒補捉）取代原本容易被 ART 內聯跳過的單一空函式掛鉤。
+  - 引入全域單例 `PixelTweaksApp`、`XposedServiceHolder` 與單例 `SettingsRepository`，解決反覆進出設定頁導致 `XposedService` 失聯的問題。
+  - 建立三軌同步的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)：整合 `RemotePreferences` 即時監聽（`OnSharedPreferenceChangeListener`）、顯式套件廣播與具 `_prefs_revision` 版本對帳的 Direct-Boot DE 回補機制，徹底消除空快取預設值鎖死與切換 LSPosed/Vector 後設定不套用問題。
+- 🧹 **精簡聚焦 Android 17 CP3A / CP4A**：保留既有穩定功能機制，完整移除過時 CP2A / pre-CP3A 相容碼，包含 `SystemVersion`、舊版行動數據直接切換（`Dialog#show` 全域攔截與 19 國介面開關）、`UnifiedBatteryViewBinder`、舊版 `StatusIconContainer` 電池抑制及 `HideVpnIconHook` CP2A 分支與監聽器洩漏。
+- 🎨 **設定 UI 重新分組**：重整為 **狀態列（含電量百分比、前鏡頭光環、網速、隱藏 VPN）**、**介面與快捷設定（清除全部、強制關 Wi-Fi、Tablet 模式）**、**手勢與互動**、**系統與安全**、**電池資訊**（獨立隔離 2 秒 Root 輪詢重組）、**除錯日誌** 與 **其他**，同步更新 19 國語言資源。
+- 🔐 **統一簽名與手動 GitHub Actions 編譯**：加入專案共用 `debug.keystore` 讓手動 CI（`.github/workflows/build.yml`）產出的 Debug 與 Release APK 保持完全一致的簽章指紋；本地則自動偵測受 `.gitignore` 保護的個人金鑰（`app/keystore/release.jks` + `local.properties`）優先覆蓋簽名。
+
 ### v1.3.4
 - 🔋 **修復下拉 Quick Settings 狀態列電池消失問題（支援 CP3A 與 CP2A）**：解決啟用「狀態欄右側電量百分比」後下拉 Quick Tiles 時右上角電池資訊消失的問題。透過掛載 `BatteryWithEstimateKt` 與 `ShadeHeaderKt.BatteryInfo` 建立 Shade Header 作用域與 `BatteryViewModel` 實例追蹤（並同步於 CP2A `UnifiedBatteryViewBinder` 路徑加入 Shade Header 祖先視圖排除），確保下拉通知欄時完整保留原廠電池圖示與剩餘時間預估，且不受後續 Compose 單獨重組影響，同時維持桌面與鎖定畫面之純文字電量百分比顯示。
 - 🧪 **單元測試**：於 `BatteryPercentHookTest` 補齊 QS Shade Header 放行邏輯與 Kotlin 名稱混淆比對測試（共 94 項測試全數通過）。

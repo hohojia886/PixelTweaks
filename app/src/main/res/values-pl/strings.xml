@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">System i bezpieczeństwo</string>
-    <string name="category_interface">Interfejs i pasek stanu</string>
+    <string name="category_status_bar">Pasek stanu</string>
+    <string name="category_interface">Interfejs i szybkie ustawienia</string>
     <string name="category_interaction">Gesty i interakcje</string>
-    <string name="category_quick_settings">Szybkie ustawienia</string>
     <string name="category_battery">Informacje o baterii</string>
     <string name="category_debug">Logi debugowania</string>
     <string name="category_others">Inne</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wymuś wyłączenie Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Całkowicie wyłącz Wi-Fi podczas przełączania</string>
-    <string name="qs_data_fix">Bezpośrednie przełączanie danych komórkowych</string>
-    <string name="qs_data_fix_summary">Przełączaj dane bez okna potwierdzenia</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Zrzuty ekranu bez ograniczeń</string>

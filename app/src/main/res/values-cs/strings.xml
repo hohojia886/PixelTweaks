@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Systém a zabezpečení</string>
-    <string name="category_interface">Rozhraní a stavový řádek</string>
+    <string name="category_status_bar">Stavový řádek</string>
+    <string name="category_interface">Rozhraní a rychlé nastavení</string>
     <string name="category_interaction">Gesta a interakce</string>
-    <string name="category_quick_settings">Rychlé nastavení</string>
     <string name="category_battery">Informace o baterii</string>
     <string name="category_debug">Protokoly ladění</string>
     <string name="category_others">Ostatní</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Vynutit vypnutí Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Při přepnutí zcela vypnout Wi-Fi</string>
-    <string name="qs_data_fix">Přímé přepnutí mobilních dat</string>
-    <string name="qs_data_fix_summary">Přepínat data bez potvrzovacího dialogu</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Neomezené snímky obrazovky</string>

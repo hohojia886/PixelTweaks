@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Systeem &amp; Beveiliging</string>
-    <string name="category_interface">Interface &amp; Statusbalk</string>
+    <string name="category_status_bar">Statusbalk</string>
+    <string name="category_interface">Interface &amp; Snelle instellingen</string>
     <string name="category_interaction">Gebaren &amp; Interacties</string>
-    <string name="category_quick_settings">Snelle instellingen</string>
     <string name="category_battery">Batterij-informatie</string>
     <string name="category_debug">Fout opsporen-logs</string>
     <string name="category_others">Overige</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi geforceerd uitschakelen</string>
     <string name="qs_wifi_fix_summary">Wi-Fi volledig uitschakelen bij schakelen</string>
-    <string name="qs_data_fix">Direct Schakelen Mobiele Data</string>
-    <string name="qs_data_fix_summary">Data schakelen zonder bevestigingsvenster</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Schermafbeeldingen zonder beperking</string>

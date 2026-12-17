@@ -1,0 +1,62 @@
+package io.github.hohojia886.pixeltweaks.features.statusbar
+
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
+import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
+import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
+import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
+import io.github.libxposed.api.XposedModule
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NetworkTrafficHookTest {
+
+    private lateinit var module: XposedModule
+    private lateinit var prefs: SharedPreferences
+
+    @Before
+    fun setUp() {
+        ModuleSettings.resetForTest()
+        ProcessRuntime.resetForTest()
+        NetworkTrafficHook.resetForTest()
+
+        module = mock(XposedModule::class.java)
+        prefs = mock(SharedPreferences::class.java)
+
+        val appInfo = ApplicationInfo().apply { uid = 1000 }
+        whenever(module.moduleApplicationInfo).thenReturn(appInfo)
+        whenever(module.getRemotePreferences(IpcContract.PREF_NAME)).thenReturn(prefs)
+    }
+
+    @Test
+    fun testReactiveSettingsSyncUpdatesTrafficParameters() {
+        val classLoader = mock(ClassLoader::class.java)
+        NetworkTrafficHook.onHook(HookContext(module, classLoader, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
+                putExtra(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, false)
+                putExtra(PreferenceKeys.NETWORK_TRAFFIC_INTERVAL, 2)
+                putExtra(PreferenceKeys.NETWORK_TRAFFIC_THRESHOLD, 5)
+                putExtra(PreferenceKeys.NETWORK_TRAFFIC_FONT_SIZE, 10f)
+            }
+        )
+
+        assertFalse(NetworkTrafficHook.isEnabled)
+        assertEquals(2000L, NetworkTrafficHook.updateInterval)
+        assertEquals(5120L, NetworkTrafficHook.autoHideThreshold)
+        assertEquals(10f, NetworkTrafficHook.fontSizeSp)
+    }
+}

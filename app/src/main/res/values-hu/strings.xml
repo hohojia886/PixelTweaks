@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Rendszer és Biztonság</string>
-    <string name="category_interface">Felület és Állapotsor</string>
+    <string name="category_status_bar">Állapotsor</string>
+    <string name="category_interface">Felület és gyorsbeállítások</string>
     <string name="category_interaction">Gesztusok és Interakciók</string>
-    <string name="category_quick_settings">Gyorsbeállítások</string>
     <string name="category_battery">Akkumulátor infó</string>
     <string name="category_debug">Hibakeresési napló</string>
     <string name="category_others">Egyéb</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi kényszerített kikapcsolása</string>
     <string name="qs_wifi_fix_summary">Wi-Fi teljes kikapcsolása átváltáskor</string>
-    <string name="qs_data_fix">Mobiladat közvetlen kapcsoló</string>
-    <string name="qs_data_fix_summary">Mobiladat kapcsolása megerősítő ablak nélkül</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Korlátozásmentes képernyőkép</string>

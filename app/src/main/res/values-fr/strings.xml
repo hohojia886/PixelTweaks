@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Système &amp; Sécurité</string>
-    <string name="category_interface">Interface &amp; Barre d\'état</string>
+    <string name="category_status_bar">Barre d\'état</string>
+    <string name="category_interface">Interface &amp; Paramètres rapides</string>
     <string name="category_interaction">Gestes &amp; Interactions</string>
-    <string name="category_quick_settings">Paramètres rapides</string>
     <string name="category_battery">Infos batterie</string>
     <string name="category_debug">Journaux de débogage</string>
     <string name="category_others">Autres</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Forcer la désactivation du Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Désactiver complètement le Wi-Fi lors de la bascule</string>
-    <string name="qs_data_fix">Bascule directe des données mobiles</string>
-    <string name="qs_data_fix_summary">Basculer les données sans dialogue de confirmation</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Captures d\'écran sans restriction</string>

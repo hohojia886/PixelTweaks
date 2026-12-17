@@ -1,6 +1,6 @@
 # PixelTweaks Logging & Logcat Standardization Guidelines
 
-This document defines the official logging rules and standards for the PixelTweaks codebase. It ensures log consistency, privacy, performance, and compatibility with Logcat analysis tools.
+This document defines the official logging rules and standards for the PixelTweaks codebase (v1.4.0+). It ensures log consistency, privacy, performance, and compatibility with Logcat analysis tools.
 
 ---
 
@@ -15,9 +15,11 @@ This document defines the official logging rules and standards for the PixelTwea
    - The status tag string is automatically enclosed in brackets `[Status]` in logcat output.
 4. **No Silent Exception Swallowing**:
    - All `runCatching { ... }.onFailure { e -> ... }` and `try { ... } catch (e: Exception) { ... }` blocks MUST log the failure via `Logger.e(TAG, "Error", "Failure message context", e)`. Never leave failure handlers silent.
-   - Exception for expected cross-firmware class probing: when probing optional Android/SystemUI classes across OS builds, log `ClassNotFoundException` via `Logger.d(TAG, "Probe", ...)` rather than swallowing it silently or falsely reporting `Logger.e`.
+   - Exception for expected cross-firmware class probing: when probing optional Android/SystemUI classes or methods, log `ClassNotFoundException` or optional reflection absences via `Logger.d(TAG, "Probe", ...)` rather than swallowing silently or falsely reporting `Logger.e`.
 5. **Debouncing High-Frequency Events**:
-   - High-frequency loops (e.g., 30 FPS drawing, continuous byte polling) MUST NOT print repetitive log messages on every iteration. Use debouncing timers (minimum 2000ms interval).
+   - High-frequency loops (e.g., 30 FPS drawing, continuous byte polling, repeated toggle sync logs) MUST debounce log output (minimum `2000ms` interval).
+6. **Early Error Visibility**:
+   - Critical initialization and lifecycle errors under tags `Hook` and `Runtime` are ALWAYS emitted via `Logger.e(...)` even before `enable_master_log` has synchronized from storage.
 
 ---
 
@@ -25,19 +27,21 @@ This document defines the official logging rules and standards for the PixelTwea
 
 | Category Tag | Functional Area | Enabled Sub-toggle |
 | :--- | :--- | :--- |
-| `Security` | Package Manager, Downgrade, Signature Bypasses | `logSecurity` |
+| `Security` | Package Manager, Downgrade, Signature Bypasses, DE Provider Auth | `logSecurity` |
 | `EasyUnlock` | Auto PIN Confirm & PIN Length Learning | `logSecurity` |
-| `Screenshot` | System-wide FLAG_SECURE Bypass | `logSecurity` |
+| `Screenshot` | System-wide `FLAG_SECURE` Bypass | `logSecurity` |
 | `HideVpn` | Status Bar VPN Icon Hiding | `logSecurity` |
 | `Interface` | Shared Status Bar Tint Manager (`StatusBarTintManager`) | `logInterface` |
 | `ClearAll` | Recents Overview "Clear All" Button | `logInterface` |
 | `Traffic` | Network Traffic Speed Indicator | `logInterface` |
-| `Battery` | Status Bar Text Battery & Sysfs Battery Info | `logInterface` |
+| `Battery` | Status Bar Text Battery & Root Sysfs Battery Info | `logInterface` |
 | `EnergyRing` | Camera Cutout Battery Energy Ring Overlay | `logInterface` |
 | `DT2S` | Double Tap To Sleep Gestures | `logGestures` |
-| `QuickSettings` | QS Tile Fixes (WiFi & Mobile Data) | `logQuickSettings` |
-| `Hook` | Module Loading & Reflection Dispatching | Core (`isMasterEnabled`) |
-| `IpcManager` / `Dispatcher` | IPC Registration & Broadcast Dispatching | Core (`isMasterEnabled`) |
+| `QuickSettings` | Quick Settings Force Wi-Fi Off | `logQuickSettings` |
+| `Hook` | Module Entry (`XposedEntry`) & Feature Dispatching (Errors Always On) | Core (`isMasterEnabled`) |
+| `Runtime` | Application Context Acquisition & Lifecycle Anchors (Errors Always On) | Core (`isMasterEnabled`) |
+| `Settings` | `ModuleSettings` RemotePrefs & DE Reconciliation | Core (`isMasterEnabled`) |
+| `Ipc` | Targeted Broadcast Dispatching & `XposedServiceHolder` | Core (`isMasterEnabled`) |
 | `BootReceiver` | System Boot & Direct Boot Self-Healing Sync | Core (`isMasterEnabled`) |
 | `Density` | System Density & Tablet Mode Calculations | Core (`isMasterEnabled`) |
 
@@ -47,14 +51,14 @@ This document defines the official logging rules and standards for the PixelTwea
 
 When calling `Logger.x(TAG, "Status", "Message")`, use one of the following standardized status keywords:
 
-- `[Init]` / `[Started]` — Module, hook, or receiver initialization.
-- `[Probe]` — Expected cross-firmware class/method probing (typically logged at `Logger.d`).
-- `[Sync]` — Preference loading or IPC broadcast synchronization.
+- `[Init]` / `[Started]` — Module, hook, runtime, or receiver initialization.
+- `[Probe]` — Expected cross-firmware class/method probing (logged at `Logger.d`).
+- `[Sync]` — Preference loading, RemotePreferences events, DE reconciliation, or IPC broadcast sync.
 - `[Active]` / `[Running]` / `[Applied]` — Dynamic feature activation or hook interception.
 - `[Success]` — Successful operation completion or bypass execution.
-- `[Blocked]` — Unauthorized IPC attempt or disallowed write key blocked.
+- `[Blocked]` — Unauthorized IPC attempt, disallowed write key, or missing safety guard.
 - `[Error]` / `[SectionA]` / `[SectionB]` / `[SectionC]` — Exception or failure context.
-- Subsystem-specific brackets (e.g., `[ComposeModifier]`, `[IconContainer]`, `[Controller]`, `[VersionProbe]`) are permitted for fine-grained diagnostics within a hook.
+- Subsystem-specific brackets (e.g., `[ComposeModifier]`, `[ShadeHeader]`, `[IconContainer]`, `[Controller]`) are permitted for fine-grained diagnostics within a feature hook.
 
 ---
 
@@ -64,12 +68,12 @@ When calling `Logger.x(TAG, "Status", "Message")`, use one of the following stan
 // Info level log with status bracket
 Logger.i("Security", "Active", "Bypassed version check for package: $pkg")
 
-// Debug level log with status bracket
-Logger.d("Traffic", "Running", "Updated traffic view speeds: TX=$txText, RX=$rxText")
+// Debug level probe log for optional firmware class
+Logger.d("EasyUnlock", "Probe", "Keyguard candidate class absent: $className")
 
 // Warning level log
 Logger.w("EasyUnlock", "Blocked", "Incorrect PIN attempt during learning mode")
 
 // Error level log with exception stacktrace
-Logger.e("QuickSettings", "Error", "Failed to hook Dialog.show method", e)
+Logger.e("Runtime", "Error", "Failed installing Instrumentation callApplicationOnCreate anchor", e)
 ```

@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">सिस्टम और सुरक्षा</string>
-    <string name="category_interface">इंटरफ़ेस और स्टेटस बार</string>
+    <string name="category_status_bar">स्टेटस बार</string>
+    <string name="category_interface">इंटरफ़ेस और त्वरित सेटिंग्स</string>
     <string name="category_interaction">जेस्चर और इंटरैक्शन</string>
-    <string name="category_quick_settings">त्वरित सेटिंग्स</string>
     <string name="category_battery">बैटरी जानकारी</string>
     <string name="category_debug">डीबग लॉग</string>
     <string name="category_others">अन्य</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi ज़बरदस्ती बंद करें</string>
     <string name="qs_wifi_fix_summary">स्विच करने पर Wi-Fi पूरी तरह से बंद करें</string>
-    <string name="qs_data_fix">मोबाइल डेटा सीधा स्विच</string>
-    <string name="qs_data_fix_summary">बिना पुष्टि संवाद के डेटा स्विच करें</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">अप्रतिबंधित स्क्रीनशॉट</string>

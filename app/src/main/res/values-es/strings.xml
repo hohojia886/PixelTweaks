@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Sistema y seguridad</string>
-    <string name="category_interface">Interfaz y barra de estado</string>
+    <string name="category_status_bar">Barra de estado</string>
+    <string name="category_interface">Interfaz y ajustes rápidos</string>
     <string name="category_interaction">Gestos e interacciones</string>
-    <string name="category_quick_settings">Ajustes rápidos</string>
     <string name="category_battery">Información de batería</string>
     <string name="category_debug">Registros de depuración</string>
     <string name="category_others">Otros</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Forzar apagar Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Desactivar Wi-Fi completamente al conmutar</string>
-    <string name="qs_data_fix">Conmutar datos móviles directo</string>
-    <string name="qs_data_fix_summary">Conmutar datos sin diálogo de confirmación</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturas sin restricción</string>

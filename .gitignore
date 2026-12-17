@@ -33,6 +33,7 @@ memory_dumps/
 .externalNativeBuild/
 
 # Keystores and sensitive files
+app/keystore/
 *.jks
 *.keystore
 *.pk8

@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">அமைப்பு &amp; பாதுகாப்பு</string>
-    <string name="category_interface">இடைமுகம் &amp; நிலைமைப் பட்டி</string>
+    <string name="category_status_bar">நிலைமைப் பட்டி</string>
+    <string name="category_interface">இடைமுகம் &amp; விரைவு அமைப்புகள்</string>
     <string name="category_interaction">சைகைகள் &amp; தொடர்புகள்</string>
-    <string name="category_quick_settings">விரைவு அமைப்புகள்</string>
     <string name="category_battery">பேட்டரி தகவல்</string>
     <string name="category_debug">பிழைதிருத்த பதிவுகள்</string>
     <string name="category_others">மற்றவை</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi ஐ கட்டாயமாக அணைக்கவும்</string>
     <string name="qs_wifi_fix_summary">மாற்றும்போது Wi-Fi ஐ முழுமையாக அணைக்கவும்</string>
-    <string name="qs_data_fix">நேரடி மொபைல் தரவு மாற்றம்</string>
-    <string name="qs_data_fix_summary">உறுதிப்படுத்தல் உரையாடல் இன்றி தரவை மாற்றவும்</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">கட்டுப்பாடற்ற திரைப்பிடிப்புகள்</string>

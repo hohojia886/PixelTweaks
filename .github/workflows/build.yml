@@ -1,0 +1,113 @@
+name: Build PixelTweaks APKs
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: "Run unit tests before assembling APKs"
+        required: true
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    name: Build Debug & Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Ensure Android 17 (API 37) SDK is installed
+        shell: bash
+        run: |
+          SDKMANAGER_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER_BIN" ]; then
+            SDKMANAGER_BIN=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -n 1)
+          fi
+          if [ -z "$SDKMANAGER_BIN" ]; then
+            echo "sdkmanager not found under ANDROID_HOME=$ANDROID_HOME"
+            exit 1
+          fi
+          yes | "$SDKMANAGER_BIN" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER_BIN" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        if: ${{ inputs.run_tests }}
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build Debug and Release APKs
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
+
+      - name: Verify APK signatures and certificate consistency
+        shell: bash
+        run: |
+          APKSIGNER_BIN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+
+          if [ -z "$DEBUG_APK" ] || [ -z "$RELEASE_APK" ]; then
+            echo "Expected both debug and release APKs to be built!"
+            exit 1
+          fi
+
+          echo "Debug APK:   $DEBUG_APK"
+          echo "Release APK: $RELEASE_APK"
+
+          DEBUG_CERTS=$("$APKSIGNER_BIN" verify --print-certs "$DEBUG_APK")
+          RELEASE_CERTS=$("$APKSIGNER_BIN" verify --print-certs "$RELEASE_APK")
+
+          echo "=== Debug APK Signature ==="
+          echo "$DEBUG_CERTS"
+          echo "=== Release APK Signature ==="
+          echo "$RELEASE_CERTS"
+
+          DEBUG_SHA=$(echo "$DEBUG_CERTS" | grep "certificate SHA-256 digest:" | head -n 1 | awk '{print $NF}')
+          RELEASE_SHA=$(echo "$RELEASE_CERTS" | grep "certificate SHA-256 digest:" | head -n 1 | awk '{print $NF}')
+
+          if [ -z "$DEBUG_SHA" ] || [ "$DEBUG_SHA" != "$RELEASE_SHA" ]; then
+            echo "ERROR: Debug and Release APKs do not share the exact same signing certificate!"
+            exit 1
+          fi
+
+          mkdir -p artifacts_out
+          cp "$DEBUG_APK" "$RELEASE_APK" artifacts_out/
+          (cd artifacts_out && sha256sum *.apk > SHA256SUMS.txt)
+
+          {
+            echo "## PixelTweaks Build Summary"
+            echo ""
+            echo "| Artifact | Size (bytes) | Signing Cert SHA-256 |"
+            echo "| :--- | :---: | :--- |"
+            for f in artifacts_out/*.apk; do
+              name=$(basename "$f")
+              size=$(wc -c < "$f")
+              echo "| \`$name\` | $size | \`$DEBUG_SHA\` |"
+            done
+            echo ""
+            echo "### APK SHA-256 Checksums"
+            echo '```'
+            cat artifacts_out/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelTweaks-v1.4.0-APKs
+          path: |
+            artifacts_out/*.apk
+            artifacts_out/SHA256SUMS.txt
+          if-no-files-found: error

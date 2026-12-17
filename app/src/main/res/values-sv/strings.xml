@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">System &amp; Säkerhet</string>
-    <string name="category_interface">Gränssnitt &amp; Statusfält</string>
+    <string name="category_status_bar">Statusfält</string>
+    <string name="category_interface">Gränssnitt &amp; Snabbinställningar</string>
     <string name="category_interaction">Gester &amp; Interaktioner</string>
-    <string name="category_quick_settings">Snabbinställningar</string>
     <string name="category_battery">Batteriinformation</string>
     <string name="category_debug">Felsökningsloggar</string>
     <string name="category_others">Övrigt</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Tvinga stänga av Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Stäng av Wi-Fi helt vid växling</string>
-    <string name="qs_data_fix">Direktväxling för mobildata</string>
-    <string name="qs_data_fix_summary">Växla data utan bekräftelsedialog</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Obegränsade skärmdumpar</string>

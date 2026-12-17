@@ -5,13 +5,10 @@
 -keep class io.github.libxposed.** { *; }
 -dontwarn io.github.libxposed.**
 
-# Keep PixelTweaks module entry point, Hooks, UI, Providers, Receivers, and Utilities
--keep class io.github.hohojia886.pixeltweaks.MainHook { *; }
--keep class io.github.hohojia886.pixeltweaks.hooks.** { *; }
--keep class io.github.hohojia886.pixeltweaks.providers.** { *; }
--keep class io.github.hohojia886.pixeltweaks.receivers.** { *; }
--keep class io.github.hohojia886.pixeltweaks.ui.** { *; }
--keep class io.github.hohojia886.pixeltweaks.utils.** { *; }
+# Keep PixelTweaks core, features, app components, and BuildConfig
+-keep class io.github.hohojia886.pixeltweaks.core.** { *; }
+-keep class io.github.hohojia886.pixeltweaks.features.** { *; }
+-keep class io.github.hohojia886.pixeltweaks.app.** { *; }
 -keep class io.github.hohojia886.pixeltweaks.BuildConfig { *; }
 
 # Keep native methods

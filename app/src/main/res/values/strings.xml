@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">System &amp; Security</string>
-    <string name="category_interface">Interface &amp; Status Bar</string>
+    <string name="category_status_bar">Status Bar</string>
+    <string name="category_interface">Interface &amp; Quick Settings</string>
     <string name="category_interaction">Gestures &amp; Interactions</string>
-    <string name="category_quick_settings">Quick Settings</string>
     <string name="category_battery">Battery Info</string>
     <string name="category_debug">Debug Logging</string>
     <string name="category_others">Others</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Force Wi-Fi Off</string>
     <string name="qs_wifi_fix_summary">Toggle Wi-Fi completely off</string>
-    <string name="qs_data_fix">Direct Mobile Data Toggle</string>
-    <string name="qs_data_fix_summary">Toggle data without confirmation</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Unrestricted Screenshots</string>

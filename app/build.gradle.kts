@@ -9,8 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "1.3.4"
-val appVersionCode = 26
+val appVersionName = "1.4.0"
+val appVersionCode = 27
 
 val localProperties = Properties().apply {
     val localPropertiesFile = rootProject.file("local.properties")
@@ -19,8 +19,34 @@ val localProperties = Properties().apply {
     }
 }
 
-val releaseKeystoreFile = rootProject.file("app/keystore/release.jks")
-val hasReleaseKeystore = releaseKeystoreFile.exists()
+val projectDebugKeystore = rootProject.file("debug.keystore")
+val personalKeystorePath = localProperties.getProperty("keystore.file")
+    ?: System.getenv("KEYSTORE_FILE")
+    ?: "app/keystore/release.jks"
+val personalKeystoreFile = rootProject.file(personalKeystorePath)
+val personalStorePassword = localProperties.getProperty("keystore.storePassword")
+    ?: System.getenv("KEYSTORE_STORE_PASSWORD")
+    ?: ""
+val personalKeyAlias = localProperties.getProperty("keystore.keyAlias")
+    ?: System.getenv("KEYSTORE_KEY_ALIAS")
+    ?: ""
+val personalKeyPassword = localProperties.getProperty("keystore.keyPassword")
+    ?: System.getenv("KEYSTORE_KEY_PASSWORD")
+    ?: ""
+
+val hasPersonalKeystore = personalKeystoreFile.exists() &&
+    personalStorePassword.isNotBlank() &&
+    personalKeyAlias.isNotBlank() &&
+    personalKeyPassword.isNotBlank()
+
+val signDebugWithPersonal = (localProperties.getProperty("keystore.signDebug") ?: "true")
+    .toBooleanStrictOrNull() ?: true
+
+if (hasPersonalKeystore) {
+    logger.lifecycle("[Signing] Using local personal keystore for release (signDebug=$signDebugWithPersonal).")
+} else {
+    logger.lifecycle("[Signing] Using shared project debug.keystore for debug and release builds.")
+}
 
 configure<ApplicationExtension> {
     namespace = "io.github.hohojia886.pixeltweaks"
@@ -48,12 +74,18 @@ configure<ApplicationExtension> {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
-            create("release") {
-                storeFile = releaseKeystoreFile
-                storePassword = localProperties.getProperty("keystore.storePassword") ?: System.getenv("KEYSTORE_STORE_PASSWORD") ?: ""
-                keyAlias = localProperties.getProperty("keystore.keyAlias") ?: System.getenv("KEYSTORE_KEY_ALIAS") ?: ""
-                keyPassword = localProperties.getProperty("keystore.keyPassword") ?: System.getenv("KEYSTORE_KEY_PASSWORD") ?: ""
+        create("projectDebug") {
+            storeFile = projectDebugKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+        if (hasPersonalKeystore) {
+            create("personal") {
+                storeFile = personalKeystoreFile
+                storePassword = personalStorePassword
+                keyAlias = personalKeyAlias
+                keyPassword = personalKeyPassword
             }
         }
     }
@@ -62,12 +94,21 @@ configure<ApplicationExtension> {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = if (hasPersonalKeystore) {
+                signingConfigs.getByName("personal")
+            } else {
+                signingConfigs.getByName("projectDebug")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         getByName("debug") {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = if (hasPersonalKeystore && signDebugWithPersonal) {
+                signingConfigs.getByName("personal")
+            } else {
+                signingConfigs.getByName("projectDebug")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

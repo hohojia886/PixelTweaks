@@ -15,9 +15,9 @@
 
     <!-- Categories -->
     <string name="category_security">Sistem &amp; Keselamatan</string>
-    <string name="category_interface">Antara Muka &amp; Bar Status</string>
+    <string name="category_status_bar">Bar Status</string>
+    <string name="category_interface">Antara Muka &amp; Tetapan Pantas</string>
     <string name="category_interaction">Isyarat &amp; Interaksi</string>
-    <string name="category_quick_settings">Tetapan Pantas</string>
     <string name="category_battery">Maklumat Bateri</string>
     <string name="category_debug">Log Penyahpepijatan</string>
     <string name="category_others">Lain-lain</string>
@@ -58,8 +58,6 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Paksa Matikan Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Matikan Wi-Fi sepenuhnya semasa menukar</string>
-    <string name="qs_data_fix">Penukaran Data Mudah Alih Terus</string>
-    <string name="qs_data_fix_summary">Tukar data tanpa dialog pengesahan</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Tangkapan Skrin Tanpa Sekatan</string>

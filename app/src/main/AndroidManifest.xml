@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
+        android:name=".app.PixelTweaksApp"
         android:allowBackup="false"
         android:restoreAnyVersion="true"
         android:directBootAware="true"
@@ -25,7 +26,7 @@
             android:value="102" />
 
         <activity
-            android:name=".ui.SettingsActivity"
+            android:name=".app.ui.SettingsActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -35,13 +36,13 @@
 
         <!-- Custom Provider for cross-process preferences -->
         <provider
-            android:name=".providers.RemotePrefProvider"
+            android:name=".app.RemotePrefProvider"
             android:authorities="io.github.hohojia886.pixeltweaks"
             android:exported="true"
             android:directBootAware="true" />
 
         <receiver
-            android:name=".receivers.BootReceiver"
+            android:name=".app.BootReceiver"
             android:directBootAware="true"
             android:exported="true">
             <intent-filter>

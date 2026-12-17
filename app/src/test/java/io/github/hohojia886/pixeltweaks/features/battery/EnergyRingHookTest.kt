@@ -1,0 +1,77 @@
+package io.github.hohojia886.pixeltweaks.features.battery
+
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
+import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
+import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
+import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
+import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
+import io.github.libxposed.api.XposedModule
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class EnergyRingHookTest {
+
+    private lateinit var module: XposedModule
+    private lateinit var prefs: SharedPreferences
+
+    @Before
+    fun setUp() {
+        ModuleSettings.resetForTest()
+        ProcessRuntime.resetForTest()
+        EnergyRingHook.resetForTest()
+
+        module = mock(XposedModule::class.java)
+        prefs = mock(SharedPreferences::class.java)
+
+        val appInfo = ApplicationInfo().apply { uid = 1000 }
+        whenever(module.moduleApplicationInfo).thenReturn(appInfo)
+        whenever(module.getRemotePreferences(IpcContract.PREF_NAME)).thenReturn(prefs)
+    }
+
+    @Test
+    fun testSettingsSyncUpdatesRingConfig() {
+        EnergyRingHook.onHook(HookContext(module, javaClass.classLoader!!, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
+                putExtra(PreferenceKeys.ENABLE_CAMERA_ENERGY_RING, true)
+                putExtra(PreferenceKeys.RING_ONLY_CHARGING, true)
+                putExtra(PreferenceKeys.ENABLE_RING_ROTATION, true)
+                putExtra(PreferenceKeys.RING_RADIUS_OFFSET, 1.5f)
+                putExtra(PreferenceKeys.RING_STROKE_WIDTH, 2.5f)
+            }
+        )
+
+        assertTrue(EnergyRingHook.isEnabled)
+        assertTrue(EnergyRingHook.ringOnlyCharging)
+        assertTrue(EnergyRingHook.ringRotation)
+        assertEquals(1.5f, EnergyRingHook.ringRadiusOffset)
+        assertEquals(2.5f, EnergyRingHook.ringStrokeWidth)
+    }
+
+    @Test
+    fun testSettingChangedUpdatesEnabledFlag() {
+        EnergyRingHook.onHook(HookContext(module, javaClass.classLoader!!, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CAMERA_ENERGY_RING)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+            }
+        )
+
+        assertTrue(EnergyRingHook.isEnabled)
+    }
+}
