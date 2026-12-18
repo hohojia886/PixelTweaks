@@ -10,9 +10,11 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.libxposed.api.XposedModule
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,8 +50,18 @@ class HideVpnIconHookTest {
         fun getNotification(): StatusBarNotification? = sbn
     }
 
+    @Suppress("unused")
+    private class FakeStatusBarIconController {
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        fun setIconVisibility(slot: String, visible: Boolean) {
+            calls += slot to visible
+            HideVpnIconHook.recordControllerVpnVisibility(slot, visible)
+        }
+    }
+
     @Before
     fun setUp() {
+        FeatureHealthGuard.resetForTest()
         ModuleSettings.resetForTest()
         ProcessRuntime.resetForTest()
         HideVpnIconHook.resetForTest()
@@ -61,6 +73,14 @@ class HideVpnIconHookTest {
         val appInfo = ApplicationInfo().apply { uid = 1000 }
         whenever(module.moduleApplicationInfo).thenReturn(appInfo)
         whenever(module.getRemotePreferences(IpcContract.PREF_NAME)).thenReturn(prefs)
+    }
+
+    @After
+    fun tearDown() {
+        FeatureHealthGuard.resetForTest()
+        HideVpnIconHook.resetForTest()
+        ModuleSettings.resetForTest()
+        ProcessRuntime.resetForTest()
     }
 
     @Test
@@ -92,6 +112,72 @@ class HideVpnIconHookTest {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
         assertFalse(HideVpnIconHook.isEnabled)
         assertTrue(HideVpnIconHook.composeBridge.currentVersion > afterEnableVersion)
+    }
+
+    @Test
+    fun testRapidTogglesCoalesceIntoSingleComposeTrigger() {
+        HideVpnIconHook.onHook(
+            HookContext(module, javaClass.classLoader!!, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false)
+        )
+        val initialVersion = HideVpnIconHook.composeBridge.currentVersion
+
+        for (enabled in listOf(true, false, true, false, true)) {
+            ModuleSettings.applyBroadcast(
+                Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                    putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_HIDE_VPN_ICON)
+                    putExtra(PreferenceKeys.EXTRA_VALUE, enabled)
+                }
+            )
+        }
+
+        // Delayed coalesced refresh must not have fired synchronously before looper advances.
+        assertEquals(initialVersion, HideVpnIconHook.composeBridge.currentVersion)
+
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+
+        assertTrue(HideVpnIconHook.isEnabled)
+        assertEquals(initialVersion + 1, HideVpnIconHook.composeBridge.currentVersion)
+    }
+
+    @Test
+    fun testInternalControllerSyncDoesNotPoisonLastSystemVpnVisibility() {
+        val controller = FakeStatusBarIconController()
+
+        // System reports native VPN icon became visible before hiding is activated.
+        HideVpnIconHook.recordControllerVpnVisibility("vpn", true)
+        assertEquals(true, HideVpnIconHook.lastSystemVpnVisibility)
+
+        HideVpnIconHook.isEnabled = true
+        HideVpnIconHook.syncVpnViaController(controller)
+
+        // Internal hide call must NOT overwrite lastSystemVpnVisibility to false.
+        assertEquals(listOf("vpn" to false), controller.calls)
+        assertEquals(true, HideVpnIconHook.lastSystemVpnVisibility)
+
+        // Disabling hide restores native VPN visibility using preserved state.
+        HideVpnIconHook.isEnabled = false
+        HideVpnIconHook.syncVpnViaController(controller)
+        assertEquals(listOf("vpn" to false, "vpn" to true), controller.calls)
+
+        // External non-sync visibility drop updates lastSystemVpnVisibility cleanly.
+        HideVpnIconHook.recordControllerVpnVisibility("vpn", false)
+        assertEquals(false, HideVpnIconHook.lastSystemVpnVisibility)
+    }
+
+    @Test
+    fun testLegacyCircuitFailureDoesNotTripComposeCircuits() {
+        val controllerHealth = FeatureHealthGuard.handleFor(HideVpnIconHook.CIRCUIT_LEGACY_CONTROLLER)
+        val legacyViewHealth = FeatureHealthGuard.handleFor(HideVpnIconHook.CIRCUIT_LEGACY_VIEW)
+
+        repeat(FeatureHealthGuard.DEFAULT_FAILURE_THRESHOLD) { attempt ->
+            controllerHealth.recordFailure(IllegalStateException("controller fault $attempt"))
+            legacyViewHealth.recordFailure(IllegalStateException("legacy view fault $attempt"))
+        }
+
+        assertTrue(controllerHealth.isTripped)
+        assertTrue(legacyViewHealth.isTripped)
+        assertFalse(FeatureHealthGuard.isTripped(HideVpnIconHook.CIRCUIT_COMPOSE_LIST))
+        assertFalse(FeatureHealthGuard.isTripped(HideVpnIconHook.CIRCUIT_COMPOSE_VM))
     }
 
     @Test

@@ -1,3 +1,11 @@
+### v1.4.5
+- 🛡️ **「隱藏 VPN 圖示」架構清理與高頻切換穩定性強化**：
+  - 移除 `HideVpnIconHook` 過時的 CP2A `Settings.Secure`（`icon_blacklist`）主執行緒讀寫邏輯，全面聚焦 Android 17 `CP3A`/`CP4A` 原生 Compose 狀態列管線並減少無謂的系統設定寫入與 Binder 抖動。
+  - 新增 50ms 主執行緒切換合併防抖（`updateVpnIconVisibility` → `performVpnVisibilityRefresh`），連續快速切換開關只會觸發單次 `ComposeRecompositionBridge.trigger()` 與 View 刷新，徹底根治頻繁連點導致系統介面卡死的問題。
+  - 為 `syncVpnViaController` 加入 `ThreadLocal` 重入防護，避免模組自身同步呼叫 `setIconVisibility("vpn", false)` 時反覆覆蓋 `lastSystemVpnVisibility`，確保關閉開關後能準確還原既有顯示狀態。
+  - 將 `HideVpnIconHook` 的 `FeatureHealthGuard` 拆分為四組獨立熔斷句柄（`HideVpnIcon-ComposeList`、`HideVpnIcon-VpnViewModel`、`HideVpnIcon-Controller`、`HideVpnIcon-LegacyView`），避免傳統 View／Controller 異常連帶關閉 Compose 隱藏層。
+  - 擴展 `SystemStatusIconsViewModelImpl` 建構子、`SnapshotStateKt__DerivedStateKt#derivedStateOf` 與 `SystemStatusIconsKt` 的 `safeDeoptimize` 涵蓋範圍，將 `$$ExternalSyntheticLambda` 探測上限提高至 `0..63`，並為 `wrapDerivedCalculation` 代理補齊 `hashCode`/`toString` 原生回應；同步於 `HideVpnIconHookTest` 新增快速切換合併、重入狀態保護與分層熔斷隔離單元測試。
+
 ### v1.4.4
 - 🔧 **修復 libxposed API 102 不可變參數導致 LSPosed 功能熔斷（`hookModifyArgsGuarded`）**：
   - 於 `HookExtensions` 新增 `hookModifyArgsGuarded`，將 `HideVpnIconHook`（`DerivedSnapshotState`、`StatusBarIconControllerImpl#setIconVisibility` 及各綁定 VPN 圖示 View）與 `StockBatterySuppressor`（`setVisibleState`、`setVisibility`）原本原地寫入 `chain.args[i] = ...` 的邏輯全面改用複製陣列並透過 `chain.proceed(modifiedArgs)` 傳遞。

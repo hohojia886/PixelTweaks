@@ -2,10 +2,8 @@
 
 package io.github.hohojia886.pixeltweaks.features.statusbar
 
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
@@ -16,7 +14,6 @@ import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
-import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
@@ -40,7 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Uses [ComposeRecompositionBridge] across `SystemStatusIconsViewModelImpl` (including its `derivedStateOf`
  * `$$ExternalSyntheticLambda` and `DerivedSnapshotState` layers) and `VpnIconViewModel` so toggling the
  * preference applies immediately without network flips or reboots. Legacy `StatusBarIconControllerImpl`,
- * `StatusIconContainer`, bindable views, and `Settings.Secure` (`icon_blacklist`) paths act strictly on
+ * `StatusIconContainer`, and bindable views use isolated [FeatureHealthGuard] handles and act strictly on
  * non-notification system `"vpn"` slots so third-party notifications (such as AdGuard conflict notices)
  * are never touched.
  */
@@ -50,7 +47,13 @@ object HideVpnIconHook : FeatureHook {
     override val targets = setOf(ProcessTarget.SYSTEM_UI)
 
     private const val TAG = "HideVpn"
-    private const val MAX_LAMBDA_PROBE_INDEX = 31
+    private const val MAX_LAMBDA_PROBE_INDEX = 63
+    private const val RAPID_TOGGLE_COALESCE_MS = 50L
+
+    internal const val CIRCUIT_COMPOSE_LIST = "HideVpnIcon-ComposeList"
+    internal const val CIRCUIT_COMPOSE_VM = "HideVpnIcon-VpnViewModel"
+    internal const val CIRCUIT_LEGACY_CONTROLLER = "HideVpnIcon-Controller"
+    internal const val CIRCUIT_LEGACY_VIEW = "HideVpnIcon-LegacyView"
 
     private val STRICT_VPN_SLOTS = setOf(
         "vpn",
@@ -63,8 +66,12 @@ object HideVpnIconHook : FeatureHook {
     @Volatile internal var isEnabled = false
     @Volatile internal var lastSystemVpnVisibility: Boolean? = null
     @Volatile internal var composeBridge = ComposeRecompositionBridge(TAG)
+    internal var refreshCoalesceDelayMs: Long = RAPID_TOGGLE_COALESCE_MS
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val isInternalControllerSync = ThreadLocal.withInitial { false }
+    private val refreshRunnable = Runnable { performVpnVisibilityRefresh() }
+
     private val trackedStatusIconContainers = Collections.synchronizedList(mutableListOf<WeakReference<ViewGroup>>())
     private val trackedVpnViews = Collections.synchronizedList(mutableListOf<WeakReference<View>>())
     private val trackedIconControllers = Collections.synchronizedList(mutableListOf<WeakReference<Any>>())
@@ -91,9 +98,9 @@ object HideVpnIconHook : FeatureHook {
             applyUpdatedState(ctx.settings)
         }
 
-        ctx.runtime.onContextReady { appCtx ->
+        ctx.runtime.onContextReady {
             isEnabled = ctx.settings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON)
-            updateVpnIconVisibility(appCtx)
+            updateVpnIconVisibility()
         }
 
         applySystemStatusIconsComposeHooks(ctx.module, ctx.classLoader)
@@ -104,8 +111,8 @@ object HideVpnIconHook : FeatureHook {
     }
 
     /**
-     * Refreshes [isEnabled] from [settings] and schedules immediate Compose and View visibility updates
-     * when the setting flips. Exposed internally for unit tests.
+     * Refreshes [isEnabled] from [settings] and schedules immediate coalesced Compose and View
+     * visibility updates when the setting flips. Exposed internally for unit tests.
      *
      * @param settings Current process [ModuleSettings] store.
      */
@@ -114,11 +121,14 @@ object HideVpnIconHook : FeatureHook {
         if (newEnabled == isEnabled) return
         isEnabled = newEnabled
         Logger.i(TAG, "Sync", "Setting [enable_hide_vpn_icon] updated to $isEnabled")
-        updateVpnIconVisibility(ProcessRuntime.currentContext)
+        updateVpnIconVisibility()
     }
 
-    /** Clears all cached state, tracked references, and Compose bridge instances for unit test isolation. */
+    /** Clears all cached state, pending runnables, tracked references, and Compose bridges for test isolation. */
     internal fun resetForTest() {
+        mainHandler.removeCallbacks(refreshRunnable)
+        refreshCoalesceDelayMs = RAPID_TOGGLE_COALESCE_MS
+        isInternalControllerSync.remove()
         isHooked.set(false)
         isEnabled = false
         lastSystemVpnVisibility = null
@@ -228,37 +238,6 @@ object HideVpnIconHook : FeatureHook {
         }.getOrNull()
     }
 
-    private fun updateSystemSettingIconBlacklist(context: Context?) {
-        val ctx = context ?: ProcessRuntime.currentContext ?: return
-        mainHandler.post {
-            runCatching {
-                val resolver = ctx.contentResolver
-                val rawBlacklist = Settings.Secure.getString(resolver, "icon_blacklist") ?: ""
-                val slots = rawBlacklist.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-
-                val changed = if (isEnabled) {
-                    if ("vpn" !in slots) {
-                        slots.add("vpn")
-                        true
-                    } else false
-                } else {
-                    if ("vpn" in slots) {
-                        slots.remove("vpn")
-                        true
-                    } else false
-                }
-
-                if (changed) {
-                    val newBlacklist = slots.joinToString(",")
-                    Settings.Secure.putString(resolver, "icon_blacklist", newBlacklist)
-                    Logger.i(TAG, "Blacklist", "Updated icon_blacklist in Settings.Secure: $newBlacklist")
-                }
-            }.onFailure { e ->
-                Logger.e(TAG, "Blacklist", "Failed to update icon_blacklist in Settings.Secure", e)
-            }
-        }
-    }
-
     /**
      * Hooks Android 17 CP3A/CP4A Compose `SystemStatusIconsViewModelImpl` across non-minified methods,
      * R8 synthetic `derivedStateOf` lambdas, and `DerivedSnapshotState` constructors while reading
@@ -278,20 +257,39 @@ object HideVpnIconHook : FeatureHook {
 
         Logger.i(TAG, "ComposeVpn", "Found SystemStatusIconsViewModelImpl class")
 
-        // Deoptimize ViewModel methods and derivedStateOf wrapper so ART cannot inline away hooks.
+        // Deoptimize ViewModel constructors/methods, derivedStateOf helpers, and SystemStatusIconsKt
+        // so ART cannot inline Compose lambdas or constructor sites past our hooks.
+        implClass.declaredConstructors.forEach { c ->
+            module.safeDeoptimize(c, TAG)
+        }
         implClass.declaredMethods.filter { !Modifier.isAbstract(it.modifiers) }.forEach { m ->
             module.safeDeoptimize(m, TAG)
         }
+        for (derivedHolderName in listOf(
+            "androidx.compose.runtime.SnapshotStateKt",
+            "androidx.compose.runtime.SnapshotStateKt__DerivedStateKt",
+        )) {
+            runCatching {
+                val derivedClass = classLoader.loadClass(derivedHolderName)
+                derivedClass.declaredMethods.filter { it.name == "derivedStateOf" }.forEach { m ->
+                    module.safeDeoptimize(m, TAG)
+                }
+            }.onFailure { e ->
+                Logger.d(TAG, "Probe", "$derivedHolderName.derivedStateOf deoptimization skipped: ${e.message}")
+            }
+        }
         runCatching {
-            val snapshotStateKt = classLoader.loadClass("androidx.compose.runtime.SnapshotStateKt")
-            snapshotStateKt.declaredMethods.filter { it.name == "derivedStateOf" }.forEach { m ->
+            val composeKtClass = classLoader.loadClass(
+                "com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIconsKt"
+            )
+            composeKtClass.declaredMethods.filter { !Modifier.isAbstract(it.modifiers) }.forEach { m ->
                 module.safeDeoptimize(m, TAG)
             }
         }.onFailure { e ->
-            Logger.d(TAG, "Probe", "SnapshotStateKt.derivedStateOf deoptimization skipped: ${e.message}")
+            Logger.d(TAG, "Probe", "SystemStatusIconsKt deoptimization skipped: ${e.message}")
         }
 
-        val health = FeatureHealthGuard.handleFor(name)
+        val health = FeatureHealthGuard.handleFor(CIRCUIT_COMPOSE_LIST)
         // Layer A: Non-minified or retained getIconViewModels() method.
         runCatching {
             val getViewModelsMethod = implClass.declaredMethods.find {
@@ -436,29 +434,35 @@ object HideVpnIconHook : FeatureHook {
         function0Class: Class<*>,
         delegate: Any,
     ): Any {
-        return Proxy.newProxyInstance(classLoader, arrayOf(function0Class)) { proxy, method, proxyArgs ->
-            if (method.name == "invoke" && (proxyArgs == null || proxyArgs.isEmpty())) {
-                composeBridge.observe(emptyList())
-                val rawResult = try {
-                    method.invoke(delegate)
-                } catch (e: InvocationTargetException) {
-                    throw e.targetException ?: e
+        val proxyLoader = function0Class.classLoader ?: classLoader
+        return Proxy.newProxyInstance(proxyLoader, arrayOf(function0Class)) { proxy, method, proxyArgs ->
+            val noArgs = proxyArgs == null || proxyArgs.isEmpty()
+            when {
+                method.name == "invoke" && noArgs -> {
+                    composeBridge.observe(emptyList())
+                    val rawResult = try {
+                        method.invoke(delegate)
+                    } catch (e: InvocationTargetException) {
+                        throw e.targetException ?: e
+                    }
+                    filterVpnFromIconList(rawResult)
                 }
-                filterVpnFromIconList(rawResult)
-            } else if (method.name == "equals" && proxyArgs?.size == 1 && proxyArgs[0] === proxy) {
-                true
-            } else {
-                try {
-                    method.invoke(delegate, *(proxyArgs ?: emptyArray()))
-                } catch (e: InvocationTargetException) {
-                    throw e.targetException ?: e
+                method.name == "hashCode" && noArgs -> System.identityHashCode(proxy)
+                method.name == "toString" && noArgs -> "HideVpnDerivedCalc"
+                method.name == "equals" && proxyArgs?.size == 1 -> proxyArgs[0] === proxy
+                else -> {
+                    try {
+                        method.invoke(delegate, *(proxyArgs ?: emptyArray()))
+                    } catch (e: InvocationTargetException) {
+                        throw e.targetException ?: e
+                    }
                 }
             }
         }
     }
 
     private fun applyComposeVpnHooks(module: XposedModule, classLoader: ClassLoader) {
-        val health = FeatureHealthGuard.handleFor(name)
+        val health = FeatureHealthGuard.handleFor(CIRCUIT_COMPOSE_VM)
         val className = "com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel"
         runCatching {
             val clazz = classLoader.loadClass(className)
@@ -489,7 +493,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyStatusBarIconControllerVpnHooks(module: XposedModule, classLoader: ClassLoader) {
-        val health = FeatureHealthGuard.handleFor(name)
+        val health = FeatureHealthGuard.handleFor(CIRCUIT_LEGACY_CONTROLLER)
         val classNames = listOf(
             "com.android.systemui.statusbar.phone.ui.StatusBarIconControllerImpl",
             "com.android.systemui.statusbar.phone.StatusBarIconControllerImpl",
@@ -523,9 +527,7 @@ object HideVpnIconHook : FeatureHook {
                                 val slot = chain.args.getOrNull(0)?.toString()
                                 if (isStrictSystemVpnSlot(slot)) {
                                     val requestedVisible = chain.args.getOrNull(1) as? Boolean
-                                    if (requestedVisible != null) {
-                                        lastSystemVpnVisibility = requestedVisible
-                                    }
+                                    recordControllerVpnVisibility(slot, requestedVisible)
                                     if (isEnabled && chain.args.size >= 2) {
                                         return@hookModifyArgsGuarded chain.args.toTypedArray().apply {
                                             this[1] = false
@@ -589,7 +591,22 @@ object HideVpnIconHook : FeatureHook {
         }
     }
 
-    private fun syncVpnViaController(controller: Any) {
+    /**
+     * Records native controller visibility updates for system VPN slots while ignoring internal
+     * calls originating from [syncVpnViaController] so restoring visibility keeps its baseline.
+     */
+    internal fun recordControllerVpnVisibility(slot: String?, requestedVisible: Boolean?) {
+        if (requestedVisible != null && isStrictSystemVpnSlot(slot) && isInternalControllerSync.get() != true) {
+            lastSystemVpnVisibility = requestedVisible
+        }
+    }
+
+    /**
+     * Synchronizes system VPN icon visibility against legacy `StatusBarIconControllerImpl` instances
+     * under a re-entrancy guard that prevents [recordControllerVpnVisibility] from overwriting
+     * [lastSystemVpnVisibility] with PixelTweaks' own override value.
+     */
+    internal fun syncVpnViaController(controller: Any) {
         val targetVisibility = when {
             isEnabled -> false
             lastSystemVpnVisibility == true -> true
@@ -602,10 +619,24 @@ object HideVpnIconHook : FeatureHook {
             java.lang.Boolean.TYPE,
         ) ?: return
 
-        runCatching {
-            setVisibilityMethod.invoke(controller, "vpn", targetVisibility)
-        }.onFailure { e ->
-            Logger.d(TAG, "Controller", "setIconVisibility(vpn, $targetVisibility) skipped: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
+        val prevSync = isInternalControllerSync.get() == true
+        isInternalControllerSync.set(true)
+        try {
+            runCatching {
+                setVisibilityMethod.invoke(controller, "vpn", targetVisibility)
+            }.onFailure { e ->
+                Logger.d(
+                    TAG,
+                    "Controller",
+                    "setIconVisibility(vpn, $targetVisibility) skipped: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}",
+                )
+            }
+        } finally {
+            if (prevSync) {
+                isInternalControllerSync.set(true)
+            } else {
+                isInternalControllerSync.remove()
+            }
         }
     }
 
@@ -627,80 +658,84 @@ object HideVpnIconHook : FeatureHook {
 
     private fun applyVisibilityToVpnView(view: View) {
         mainHandler.post {
+            applyVisibilityToVpnViewOnMain(view)
+        }
+    }
+
+    private fun applyVisibilityToVpnViewOnMain(view: View) {
+        runCatching {
+            if (!isStrictSystemVpnView(view)) {
+                untrackVpnView(view)
+                return@runCatching
+            }
+
+            val hide = isEnabled
+            val lp = view.layoutParams
+            if (lp != null) {
+                synchronized(originalLayoutParamMap) {
+                    if (originalLayoutParamMap[view] == null && lp.width > 0 && lp.height > 0) {
+                        originalLayoutParamMap[view] = Pair(lp.width, lp.height)
+                    }
+                }
+            }
+
             runCatching {
-                if (!isStrictSystemVpnView(view)) {
-                    untrackVpnView(view)
-                    return@post
-                }
+                val setVisibleStateMethod = view.javaClass.getMethod(
+                    "setVisibleState",
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                )
+                setVisibleStateMethod.invoke(view, if (hide) 2 else 0, false)
+            }.onFailure { e ->
+                Logger.d(TAG, "Probe", "View lacks setVisibleState(int, boolean): ${e.message}")
+            }
 
-                val hide = isEnabled
-                val lp = view.layoutParams
-                if (lp != null) {
-                    synchronized(originalLayoutParamMap) {
-                        if (originalLayoutParamMap[view] == null && lp.width > 0 && lp.height > 0) {
-                            originalLayoutParamMap[view] = Pair(lp.width, lp.height)
-                        }
-                    }
-                }
+            view.visibility = if (hide) View.GONE else View.VISIBLE
+            view.alpha = if (hide) 0f else 1f
 
-                runCatching {
-                    val setVisibleStateMethod = view.javaClass.getMethod(
-                        "setVisibleState",
-                        Int::class.javaPrimitiveType,
-                        Boolean::class.javaPrimitiveType,
-                    )
-                    setVisibleStateMethod.invoke(view, if (hide) 2 else 0, false)
-                }.onFailure { e ->
-                    Logger.d(TAG, "Probe", "View lacks setVisibleState(int, boolean): ${e.message}")
-                }
-
-                view.visibility = if (hide) View.GONE else View.VISIBLE
-                view.alpha = if (hide) 0f else 1f
-
-                if (lp != null) {
-                    if (hide) {
-                        lp.width = 0
-                        lp.height = 0
+            if (lp != null) {
+                if (hide) {
+                    lp.width = 0
+                    lp.height = 0
+                } else {
+                    val original = originalLayoutParamMap[view]
+                    if (original != null && original.first > 0 && original.second > 0) {
+                        lp.width = original.first
+                        lp.height = original.second
                     } else {
-                        val original = originalLayoutParamMap[view]
-                        if (original != null && original.first > 0 && original.second > 0) {
-                            lp.width = original.first
-                            lp.height = original.second
-                        } else {
-                            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                        }
+                        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     }
-                    view.layoutParams = lp
                 }
+                view.layoutParams = lp
+            }
 
-                if (hide && layoutListenerAttached.add(view)) {
-                    view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                        if (isEnabled && isStrictSystemVpnView(v)) {
-                            if (v.visibility != View.GONE || v.alpha != 0f) {
-                                v.visibility = View.GONE
-                                v.alpha = 0f
-                                val currentLp = v.layoutParams
-                                if (currentLp != null && currentLp.width != 0) {
-                                    currentLp.width = 0
-                                    currentLp.height = 0
-                                    v.layoutParams = currentLp
-                                }
+            if (hide && layoutListenerAttached.add(view)) {
+                view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    if (isEnabled && isStrictSystemVpnView(v)) {
+                        if (v.visibility != View.GONE || v.alpha != 0f) {
+                            v.visibility = View.GONE
+                            v.alpha = 0f
+                            val currentLp = v.layoutParams
+                            if (currentLp != null && currentLp.width != 0) {
+                                currentLp.width = 0
+                                currentLp.height = 0
+                                v.layoutParams = currentLp
                             }
                         }
                     }
                 }
-
-                view.requestLayout()
-                view.invalidate()
-            }.onFailure { e ->
-                Logger.e(TAG, "Visibility", "Failed to apply visibility to VPN view", e)
             }
+
+            view.requestLayout()
+            view.invalidate()
+        }.onFailure { e ->
+            Logger.e(TAG, "Visibility", "Failed to apply visibility to VPN view", e)
         }
     }
 
     private fun applyBindableIconViewVpnHooks(module: XposedModule, classLoader: ClassLoader) {
-        val health = FeatureHealthGuard.handleFor(name)
+        val health = FeatureHealthGuard.handleFor(CIRCUIT_LEGACY_VIEW)
         val classNames = listOf(
             "com.android.systemui.statusbar.pipeline.shared.ui.view.SingleBindableStatusBarComposeIconView",
             "com.android.systemui.statusbar.pipeline.shared.ui.view.SingleBindableStatusBarIconView",
@@ -763,7 +798,7 @@ object HideVpnIconHook : FeatureHook {
     }
 
     private fun applyStatusIconContainerVpnHooks(module: XposedModule, classLoader: ClassLoader) {
-        val health = FeatureHealthGuard.handleFor(name)
+        val health = FeatureHealthGuard.handleFor(CIRCUIT_LEGACY_VIEW)
         val className = "com.android.systemui.statusbar.phone.StatusIconContainer"
         val containerClass = runCatching {
             classLoader.loadClass(className)
@@ -874,45 +909,46 @@ object HideVpnIconHook : FeatureHook {
         }
     }
 
-    private fun updateVpnIconVisibility(context: Context? = null) {
-        updateSystemSettingIconBlacklist(context)
+    private fun updateVpnIconVisibility() {
+        mainHandler.removeCallbacks(refreshRunnable)
+        mainHandler.postDelayed(refreshRunnable, refreshCoalesceDelayMs)
+    }
 
-        mainHandler.post {
-            composeBridge.trigger("isEnabled=$isEnabled")
+    private fun performVpnVisibilityRefresh() {
+        composeBridge.trigger("isEnabled=$isEnabled")
 
-            synchronized(trackedVpnViews) {
-                val vpnIt = trackedVpnViews.iterator()
-                while (vpnIt.hasNext()) {
-                    val view = vpnIt.next().get()
-                    if (view != null && isStrictSystemVpnView(view)) {
-                        applyVisibilityToVpnView(view)
-                    } else {
-                        vpnIt.remove()
-                    }
+        synchronized(trackedVpnViews) {
+            val vpnIt = trackedVpnViews.iterator()
+            while (vpnIt.hasNext()) {
+                val view = vpnIt.next().get()
+                if (view != null && isStrictSystemVpnView(view)) {
+                    applyVisibilityToVpnViewOnMain(view)
+                } else {
+                    vpnIt.remove()
                 }
             }
+        }
 
-            synchronized(trackedStatusIconContainers) {
-                val containerIt = trackedStatusIconContainers.iterator()
-                while (containerIt.hasNext()) {
-                    val container = containerIt.next().get()
-                    if (container != null) {
-                        updateIgnoredSlotsForContainer(container)
-                    } else {
-                        containerIt.remove()
-                    }
+        synchronized(trackedStatusIconContainers) {
+            val containerIt = trackedStatusIconContainers.iterator()
+            while (containerIt.hasNext()) {
+                val container = containerIt.next().get()
+                if (container != null) {
+                    updateIgnoredSlotsForContainer(container)
+                } else {
+                    containerIt.remove()
                 }
             }
+        }
 
-            synchronized(trackedIconControllers) {
-                val ctrlIt = trackedIconControllers.iterator()
-                while (ctrlIt.hasNext()) {
-                    val ctrl = ctrlIt.next().get()
-                    if (ctrl != null) {
-                        syncVpnViaController(ctrl)
-                    } else {
-                        ctrlIt.remove()
-                    }
+        synchronized(trackedIconControllers) {
+            val ctrlIt = trackedIconControllers.iterator()
+            while (ctrlIt.hasNext()) {
+                val ctrl = ctrlIt.next().get()
+                if (ctrl != null) {
+                    syncVpnViaController(ctrl)
+                } else {
+                    ctrlIt.remove()
                 }
             }
         }

@@ -1,3 +1,12 @@
+### v1.4.5
+- 🛡️ **Hide VPN Icon Hardening & Rapid-Toggle Stability**:
+  - Removed obsolete CP2A `Settings.Secure` (`icon_blacklist`) main-thread read/writes from `HideVpnIconHook` (`SystemStatusIconsViewModelImpl` renders directly from Compose on Android 17 `CP3A`/`CP4A`).
+  - Added 50ms main-handler coalescing (`updateVpnIconVisibility` -> `performVpnVisibilityRefresh`) so rapid back-to-back toggle switches collapse cleanly into one Compose snapshot trigger and View refresh pass without UI stalls.
+  - Added a `ThreadLocal` re-entrancy guard around `syncVpnViaController` so PixelTweaks' own `setIconVisibility("vpn", false)` synchronization never overwrites `lastSystemVpnVisibility` when restoring native visibility later.
+  - Split `HideVpnIconHook` circuit breakers into isolated subsystem handles (`HideVpnIcon-ComposeList`, `HideVpnIcon-VpnViewModel`, `HideVpnIcon-Controller`, `HideVpnIcon-LegacyView`) so legacy view/controller faults cannot trip modern Compose suppression.
+  - Expanded Compose hook reliability by probing `$$ExternalSyntheticLambda0..63`, deoptimizing `SystemStatusIconsViewModelImpl` constructors, `SnapshotStateKt__DerivedStateKt#derivedStateOf`, and `SystemStatusIconsKt`, and handling `hashCode`/`toString` directly in `wrapDerivedCalculation`.
+  - Added unit tests in `HideVpnIconHookTest` covering rapid toggle coalescing, re-entrant `lastSystemVpnVisibility` preservation, and cross-layer circuit isolation.
+
 ### v1.4.4
 - 🔧 **libxposed API 102 Immutable Arguments Fix (`hookModifyArgsGuarded`)**:
   - Replaced in-place `chain.args[i] = ...` writes in `HideVpnIconHook` (`DerivedSnapshotState`, `StatusBarIconControllerImpl#setIconVisibility`, and bindable VPN icon views) and `StockBatterySuppressor` (`setVisibleState` and `setVisibility`) with a new `hookModifyArgsGuarded` DSL invoking `chain.proceed(modifiedArgs)` outside the module catch block.

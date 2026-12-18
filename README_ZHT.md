@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**版本：** v1.4.4  
+**版本：** v1.4.5  
 **目標：** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 專為 Google Pixel 裝置量身打造的高效能專業 Xposed 模組。
@@ -30,7 +30,7 @@
   <em>(點擊任意圖片檢視原始大小)</em>
 </p>
 
-## ✨ 功能特點 (v1.4.4)
+## ✨ 功能特點 (v1.4.5)
 
 ### 📶 狀態列 (Status Bar)
 - **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩、受開關門檻保護的充電脈衝漸層與快取資源查找。
@@ -64,7 +64,7 @@
 - **多國語系切換**：支援 Android 13+ 原生 Per-App Language 切換（含繁中、簡中、英、日、韓等 18 國語系）。
 - **系統版本號**：顯示目前系統 `Build.DISPLAY` 版本號。
 
-## 🏗️ 專案架構 (v1.4.4)
+## 🏗️ 專案架構 (v1.4.5)
 
 PixelTweaks 採用清楚的三層式模組化架構：
 - **`core/`**：單次防護 Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、執行期每功能熔斷保護器（[`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) 與支援不可變參數的 [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) 安全 Hook DSL）、四重冪等 Context 暨 DE 自動重試生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、SystemUI 統一事件匯流排（[`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + DE `deRev >= currentRevision` 版本對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、延遲格式化 [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt) 及共用 UI/系統工具（`core/ui/`）。
@@ -76,7 +76,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
 雖然 LSPosed 與 Vector 皆實作 `libxposed` API 102，兩者在底層設定同步機制與套包生命週期觸發上仍有關鍵差異：
 - **Vector（`JingMatrix/Vector`）**：由背景守護程式（daemon）維護獨立 JSON `PreferenceStore`，能主動跨行程推播 `RemotePreferences` 變更且在重開機後維持高度一致；但其 `LoadedApkCreateCLHooker` 於 Split-APK 或 `ClassLoader` 更新時可能多次派發 `onPackageReady`（且 `isFirstPackage = true`），容易造成同支 Hook 重複疊加（已於 `v1.4.4` 加入全面單次防護與觸控去重修正）。
 - **LSPosed**：`LSPosedRemotePreferences` 仰賴 Binder 與 `lspd` 守護程式通訊並連動 `XposedService` 綁定狀態；裝置冷啟動或曾切換 LSPosed / Vector 框架後，早期 `onPackageReady` / `Application#attach` 讀取階段常尚未取回最新設定或讀到舊快取，且 Android 14+ 跨套件存取與廣播需要明確 `<queries>` 宣告。
-- **PixelTweaks `v1.4.4` 多通道對帳設計**：同時結合 `RemotePreferences` 即時監聽、帶 `<queries>` 權限的定向 IPC 廣播，以及 Direct-Boot `RemotePrefProvider` DE 權威對帳（`deRev >= currentRevision`）；若啟動早期 Provider 尚未就緒，`ProcessRuntime` 會透過延遲排程（`1.5s` / `5s` / `12s`）、`Application#onCreate` 與 `ACTION_USER_PRESENT` 解鎖事件自動重試對帳，且 `XposedService` 一綁定即主動補發全量同步廣播。
+- **PixelTweaks `v1.4.4+` 多通道對帳設計**：同時結合 `RemotePreferences` 即時監聽、帶 `<queries>` 權限的定向 IPC 廣播，以及 Direct-Boot `RemotePrefProvider` DE 權威對帳（`deRev >= currentRevision`）；若啟動早期 Provider 尚未就緒，`ProcessRuntime` 會透過延遲排程（`1.5s` / `5s` / `12s`）、`Application#onCreate` 與 `ACTION_USER_PRESENT` 解鎖事件自動重試對帳，且 `XposedService` 一綁定即主動補發全量同步廣播。
 - **使用建議**：尤其在 **LSPosed** 環境下（或於 LSPosed 與 Vector 之間切換框架、更新模組後），請**先開啟一次 PixelTweaks App** 再重開機，以清除系統 `STOPPED` 狀態並確保 DE 儲存與 `RemotePreferences` 雙軌皆完成同步。
 
 ## 📝 更新日誌與規範
@@ -92,7 +92,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
 - **靜態作用域**：System Framework (`android`)、`com.android.systemui` 與 Pixel Launcher。
 
 ### 安裝步驟
-1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.4-debug.apk` / `pixel-tweaks-v1.4.4-release.apk`。
+1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.5-debug.apk` / `pixel-tweaks-v1.4.5-release.apk`。
 2. 安裝 APK 並在框架管理器中啟用 PixelTweaks。
 3. 開啟 **PixelTweaks** App 一次（尤其在 **LSPosed** 或切換框架後）以消除 Android `STOPPED` 狀態並完成 DE 與 `RemotePreferences` 設定同步。
 4. 重新啟動裝置。
