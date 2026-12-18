@@ -23,6 +23,7 @@ import androidx.core.view.isVisible
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
+import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
@@ -100,8 +101,11 @@ internal class BatteryPercentViewInjector(
                         when (val targetObj = chain.thisObject) {
                             is ViewGroup -> injectTextViewToFarRight(targetObj)
                             else -> runCatching {
-                                val field = targetObj.javaClass.declaredFields.find { View::class.java.isAssignableFrom(it.type) }
-                                field?.apply { isAccessible = true }?.get(targetObj) as? ViewGroup
+                                val mViewField = findField(targetObj.javaClass, "mView")
+                                    ?: targetObj.javaClass.declaredFields.find {
+                                        View::class.java.isAssignableFrom(it.type)
+                                    }?.apply { isAccessible = true }
+                                mViewField?.get(targetObj) as? ViewGroup
                             }.onFailure { e ->
                                 Logger.d(logTag, "Probe", "No ViewGroup field resolved on $className: ${e.message}")
                             }.getOrNull()?.let { group ->

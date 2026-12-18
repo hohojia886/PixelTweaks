@@ -227,22 +227,28 @@ object Logger {
 
     /**
      * Logs an error message with an optional [Throwable].
-     * Critical `"Hook"` and `"Runtime"` failures are always logged regardless of master/sub toggles.
+     * Critical `"Hook"`, `"Runtime"`, `"Settings"`, `"Ipc"`, and `"SystemUiEventHub"` errors are
+     * always logged regardless of master/sub toggles.
      */
     @Suppress("NOTHING_TO_INLINE")
     inline fun e(tag: String, msg: String, tr: Throwable? = null) {
-        if (isMasterEnabled || tag == "Hook" || tag == "Runtime") {
+        if (isMasterEnabled || tag == "Hook" || tag == "Runtime" ||
+            tag == "Settings" || tag == "Ipc" || tag == "SystemUiEventHub"
+        ) {
             runCatching { logger.e("PXTK_$tag", msg, tr) }
         }
     }
 
     /**
      * Logs an error message with a bracketed `[status]` prefix and optional [Throwable].
-     * Critical `"Hook"` and `"Runtime"` failures are always logged regardless of master/sub toggles.
+     * Critical `"Hook"`, `"Runtime"`, `"Settings"`, `"Ipc"`, and `"SystemUiEventHub"` errors are
+     * always logged regardless of master/sub toggles.
      */
     @Suppress("NOTHING_TO_INLINE")
     inline fun e(tag: String, status: String, msg: String, tr: Throwable? = null) {
-        if (isMasterEnabled || tag == "Hook" || tag == "Runtime") {
+        if (isMasterEnabled || tag == "Hook" || tag == "Runtime" ||
+            tag == "Settings" || tag == "Ipc" || tag == "SystemUiEventHub"
+        ) {
             runCatching { logger.e("PXTK_$tag", "[$status] $msg", tr) }
         }
     }

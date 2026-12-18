@@ -153,25 +153,34 @@ class RemotePrefProvider : ContentProvider() {
         val ctx = context?.createDeviceProtectedStorageContext() ?: return Bundle()
         val prefs = ctx.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
 
+        var wroteAny = false
+        val hasExplicitRevision = extras?.containsKey(PreferenceKeys.PREFS_REVISION) == true
         prefs.edit(commit = true) {
             extras?.keySet()?.forEach { key ->
                 val value = extras.get(key)
                 if (!filterKeys) {
                     when (value) {
-                        is Boolean -> putBoolean(key, value)
-                        is Int -> putInt(key, value)
-                        is Float -> putFloat(key, value)
-                        is Long -> putLong(key, value)
-                        is String -> putString(key, value)
+                        is Boolean -> { putBoolean(key, value); wroteAny = true }
+                        is Int -> { putInt(key, value); wroteAny = true }
+                        is Float -> { putFloat(key, value); wroteAny = true }
+                        is Long -> { putLong(key, value); wroteAny = true }
+                        is String -> { putString(key, value); wroteAny = true }
                     }
                 } else if (key in ALLOWED_EXTERNAL_WRITE_KEYS && isValidExternalWrite(key, value)) {
                     when (value) {
-                        is Boolean -> putBoolean(key, value)
-                        is Int -> putInt(key, value)
+                        is Boolean -> { putBoolean(key, value); wroteAny = true }
+                        is Int -> { putInt(key, value); wroteAny = true }
                     }
                 } else {
                     Logger.e(TAG, "Blocked", "Blocked external write to key=$key with value=$value")
                 }
+            }
+            if (wroteAny && !hasExplicitRevision) {
+                val nextRev = maxOf(
+                    prefs.getLong(PreferenceKeys.PREFS_REVISION, 0L) + 1L,
+                    System.currentTimeMillis(),
+                )
+                putLong(PreferenceKeys.PREFS_REVISION, nextRev)
             }
         }
         return Bundle().apply { putBoolean("success", true) }

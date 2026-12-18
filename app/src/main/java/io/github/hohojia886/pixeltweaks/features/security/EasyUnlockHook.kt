@@ -23,6 +23,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Enables Auto PIN Confirm for any PIN length on Keyguard without requiring the user to press Enter.
@@ -43,6 +44,7 @@ object EasyUnlockHook : FeatureHook {
         PreferenceKeys.EXPECTED_PASS_LEN,
     )
 
+    private val isHooked = AtomicBoolean(false)
     @Volatile internal var isEnabled = true
     @Volatile internal var isBypassActive = false
     @Volatile internal var isFirstUnlockDone = false
@@ -61,6 +63,10 @@ object EasyUnlockHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "EasyUnlockHook already installed in ${ctx.packageName}")
+            return
+        }
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Init", "Initializing EasyUnlockHook (enabled=$isEnabled, bypass=$isBypassActive, len=$learnedPinLength)")
 
@@ -88,6 +94,7 @@ object EasyUnlockHook : FeatureHook {
 
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
+        isHooked.set(false)
         isEnabled = true
         isBypassActive = false
         isFirstUnlockDone = false

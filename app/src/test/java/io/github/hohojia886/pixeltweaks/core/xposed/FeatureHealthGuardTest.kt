@@ -242,6 +242,43 @@ class FeatureHealthGuardTest {
         }
     }
 
+    @Test
+    fun testHookModifyArgsGuardedSupportsUnmodifiableArgsAndDoesNotTripCircuit() {
+        val health = FeatureHealthGuard.handleFor("ModifyArgsFeature")
+        val hooker = captureHooker()
+        val method = SampleTarget::class.java.getDeclaredMethod("compute", String::class.java)
+
+        module.hookModifyArgsGuarded(method, health) { chain ->
+            if (chain.args.getOrNull(0) == "vpn") {
+                chain.args.toTypedArray().apply {
+                    this[1] = false
+                }
+            } else {
+                null
+            }
+        }
+
+        val unmodifiableArgs = java.util.Collections.unmodifiableList(listOf<Any?>("vpn", true))
+        val overrideChain = mock(XposedInterface.Chain::class.java)
+        whenever(overrideChain.args).thenReturn(unmodifiableArgs)
+        whenever(overrideChain.proceed(any<Array<Any?>>())).thenAnswer { inv ->
+            val args = inv.getArgument<Array<Any?>>(0)
+            "modified:${args[0]}=${args[1]}"
+        }
+
+        repeat(6) {
+            assertEquals("modified:vpn=false", hooker().intercept(overrideChain))
+        }
+        assertFalse(health.isTripped)
+        assertEquals(0L, health.snapshot().totalFailures)
+
+        val passthroughChain = mock(XposedInterface.Chain::class.java)
+        whenever(passthroughChain.args).thenReturn(java.util.Collections.unmodifiableList(listOf<Any?>("wifi", true)))
+        whenever(passthroughChain.proceed()).thenReturn("original-proceed")
+        assertEquals("original-proceed", hooker().intercept(passthroughChain))
+        assertFalse(health.isTripped)
+    }
+
     private fun captureHooker(): () -> XposedInterface.Hooker {
         var captured: XposedInterface.Hooker? = null
         val builder = mock(XposedInterface.HookBuilder::class.java)

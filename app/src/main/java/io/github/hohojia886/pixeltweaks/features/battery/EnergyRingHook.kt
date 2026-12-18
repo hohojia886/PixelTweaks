@@ -50,6 +50,7 @@ object EnergyRingHook : FeatureHook {
     @Volatile internal var isPowerSaveMode = false
     @Volatile internal var isScreenOn = true
 
+    private val isHooked = AtomicBoolean(false)
     private val receiversRegistered = AtomicBoolean(false)
     private var overlayView: EnergyRingView? = null
     private var windowManager: WindowManager? = null
@@ -89,6 +90,10 @@ object EnergyRingHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "EnergyRingHook already installed in ${ctx.packageName}")
+            return
+        }
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Init", "Initializing EnergyRingHook (enabled=$isEnabled, onlyCharging=$ringOnlyCharging)")
 
@@ -122,6 +127,7 @@ object EnergyRingHook : FeatureHook {
         SystemUiEventHub.removeScreenListener(screenListener)
         SystemUiEventHub.removeUserPresentListener(userPresentListener)
         SystemUiEventHub.removePowerSaveListener(powerSaveListener)
+        isHooked.set(false)
         isEnabled = false
         ringOnlyCharging = false
         ringRotation = false

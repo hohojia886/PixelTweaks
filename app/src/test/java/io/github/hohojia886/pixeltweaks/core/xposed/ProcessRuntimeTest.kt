@@ -89,4 +89,34 @@ class ProcessRuntimeTest {
         val registeredReceivers = shadowOf(appContext as Application).registeredReceivers
         assertTrue(registeredReceivers.isNotEmpty())
     }
+
+    @Test
+    fun testDeferredDeReconciliationRetriesSyncAfterInitialFailureAndResetsCleanly() {
+        ProcessRuntime.deRetryDelaysMs = listOf(40L, 120L)
+
+        // Bind Context before RemotePrefProvider is ready so initial DE reconciliation returns false
+        ProcessRuntime.notifyContextAvailable(appContext)
+        kotlin.test.assertFalse(ModuleSettings.isDeReconciled)
+
+        // Bring provider & DE storage online shortly after ProcessRuntime binds
+        Robolectric.setupContentProvider(RemotePrefProvider::class.java, IpcContract.PROVIDER_AUTHORITY)
+        appContext.createDeviceProtectedStorageContext()
+            .getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+                putLong(PreferenceKeys.PREFS_REVISION, 77L)
+            }
+
+        val deadlineMs = System.currentTimeMillis() + 3000L
+        while (!ModuleSettings.isDeReconciled && System.currentTimeMillis() < deadlineMs) {
+            Thread.sleep(20L)
+        }
+
+        assertTrue(ModuleSettings.isDeReconciled)
+        assertTrue(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON))
+
+        ProcessRuntime.resetForTest()
+        assertEquals(listOf(1500L, 5000L, 12000L), ProcessRuntime.deRetryDelaysMs)
+        kotlin.test.assertNull(ProcessRuntime.currentContext)
+    }
 }

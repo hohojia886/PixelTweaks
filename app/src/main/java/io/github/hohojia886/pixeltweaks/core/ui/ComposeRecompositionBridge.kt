@@ -64,6 +64,17 @@ class ComposeRecompositionBridge(private val logTag: String) {
         trackedRecomposeScopes.clear()
     }
 
+    /** Clears all cached reflective Compose handles and resets the trigger version for unit tests. */
+    internal fun resetForTest() {
+        composeTriggerState = null
+        stateGetValueMethod = null
+        stateSetValueMethod = null
+        snapshotCompanion = null
+        sendApplyNotificationsMethod = null
+        stateVersion.set(0)
+        clearScopeBridgeForTest()
+    }
+
     /**
      * Initializes reflective handles into the target process's Jetpack Compose runtime.
      * Gracefully tolerates R8 tree-shaking and interface merging (e.g., `RecomposeScope` -> `RecomposeScopeImpl`).

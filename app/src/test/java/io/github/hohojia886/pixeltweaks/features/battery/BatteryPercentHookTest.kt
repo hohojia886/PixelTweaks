@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.libxposed.api.XposedModule
@@ -36,8 +37,10 @@ class BatteryPercentHookTest {
 
     @Before
     fun setUp() {
+        FeatureHealthGuard.resetForTest()
         ModuleSettings.resetForTest()
         ProcessRuntime.resetForTest()
+        BatteryPercentHook.resetForTest()
         module = mock(XposedModule::class.java)
         prefs = mock(SharedPreferences::class.java)
 

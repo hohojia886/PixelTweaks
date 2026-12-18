@@ -46,7 +46,8 @@ class SettingsActivity : AppCompatActivity() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
-        registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        // System screen power broadcasts require RECEIVER_EXPORTED on Android 14+.
+        registerReceiver(screenStateReceiver, filter, Context.RECEIVER_EXPORTED)
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()

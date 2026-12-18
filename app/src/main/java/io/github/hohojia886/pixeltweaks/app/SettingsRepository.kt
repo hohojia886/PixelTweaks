@@ -11,6 +11,7 @@ import io.github.hohojia886.pixeltweaks.core.ipc.BroadcastSender
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.libxposed.service.XposedService
+import java.util.concurrent.Executors
 
 /**
  * Process-wide data repository handling dual Credential-Encrypted (CE) and Device-Protected (DE)
@@ -40,6 +41,7 @@ class SettingsRepository internal constructor(
         if (registerServiceHook) {
             XposedServiceHolder.onServiceBound { service ->
                 syncRemotePrefs(service)
+                BroadcastSender.syncAllSettings(context, dePrefs)
             }
         }
         initDefaultsIfNeeded()
@@ -265,6 +267,20 @@ class SettingsRepository internal constructor(
     }
 
     /**
+     * Dispatches [syncAll] onto the daemon background sync executor so Activity `onResume`/`onPause`
+     * synchronization completes cleanly even if a UI coroutine scope is cancelled immediately after exit.
+     */
+    fun syncAllAsync() {
+        syncExecutor.execute {
+            runCatching {
+                syncAll()
+            }.onFailure { e ->
+                Logger.e(TAG, "Sync", "Background settings sync failed", e)
+            }
+        }
+    }
+
+    /**
      * Resets transient security bypass toggles (`ALLOW_DOWNGRADE`, `BYPASS_SIGNATURE`, timestamps,
      * `IS_FIRST_UNLOCK_DONE`) on boot/unlock and triggers full cross-process synchronization.
      */
@@ -357,6 +373,10 @@ class SettingsRepository internal constructor(
         private const val LEGACY_QS_DATA_FIX_KEY = "enable_qs_data_fix"
 
         @Volatile private var instance: SettingsRepository? = null
+
+        private val syncExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "PXTK_SettingsSync").apply { isDaemon = true }
+        }
 
         /**
          * Returns the process-wide [SettingsRepository] singleton bound to the application Context.

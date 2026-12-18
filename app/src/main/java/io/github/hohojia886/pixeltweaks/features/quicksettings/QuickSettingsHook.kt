@@ -14,6 +14,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
 import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import java.lang.reflect.Field
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Enhances Quick Settings tile behavior inside SystemUI on Android 17 CP3A/CP4A builds.
@@ -28,6 +29,7 @@ object QuickSettingsHook : FeatureHook {
 
     private const val TAG = "QuickSettings"
 
+    private val isHooked = AtomicBoolean(false)
     @Volatile internal var isWifiFixEnabled = true
     @Volatile private var wifiManagerFieldCached: Field? = null
 
@@ -37,6 +39,10 @@ object QuickSettingsHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "QuickSettingsHook already installed in ${ctx.packageName}")
+            return
+        }
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Started", "Initializing QuickSettingsHook (wifiFix=$isWifiFixEnabled)")
 
@@ -91,6 +97,7 @@ object QuickSettingsHook : FeatureHook {
 
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
+        isHooked.set(false)
         isWifiFixEnabled = true
         wifiManagerFieldCached = null
     }

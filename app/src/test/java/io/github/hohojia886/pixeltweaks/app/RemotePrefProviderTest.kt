@@ -118,4 +118,30 @@ class RemotePrefProviderTest {
         assertNull(provider.call("put", null, attempt))
         assertNull(provider.call("get", null, null))
     }
+
+    @Test
+    fun testHandlePutBumpsRevisionAutomaticallyWhenOmitted() {
+        ShadowBinder.setCallingUid(Process.myUid())
+
+        val firstPut = Bundle().apply {
+            putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+        }
+        val firstRes = provider.call("put", null, firstPut)
+        assertNotNull(firstRes)
+        assertTrue(firstRes.getBoolean("success"))
+
+        val firstGet = provider.call("get", null, null)
+        assertNotNull(firstGet)
+        val rev1 = firstGet.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+        assertTrue(rev1 > 0L)
+
+        val secondPut = Bundle().apply {
+            putInt(PreferenceKeys.EXPECTED_PASS_LEN, 6)
+        }
+        provider.call("put", null, secondPut)
+        val secondGet = provider.call("get", null, null)
+        assertNotNull(secondGet)
+        val rev2 = secondGet.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+        assertTrue(rev2 > rev1)
+    }
 }

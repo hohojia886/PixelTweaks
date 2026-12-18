@@ -1,3 +1,16 @@
+### v1.4.4
+- 🔧 **libxposed API 102 Immutable Arguments Fix (`hookModifyArgsGuarded`)**:
+  - Replaced in-place `chain.args[i] = ...` writes in `HideVpnIconHook` (`DerivedSnapshotState`, `StatusBarIconControllerImpl#setIconVisibility`, and bindable VPN icon views) and `StockBatterySuppressor` (`setVisibleState` and `setVisibility`) with a new `hookModifyArgsGuarded` DSL invoking `chain.proceed(modifiedArgs)` outside the module catch block.
+  - Eliminated `UnsupportedOperationException` on `Collections.unmodifiableList` inside LSPosed `chain.args` that caused `FeatureHealthGuard` (`[CircuitOpen]`) to permanently disable SystemUI hooks in `v1.4.3`.
+- 👆 **Single-Shot Hook Guards & Double-Tap-to-Sleep Precision**:
+  - Added idempotent framework and feature guards across `XposedEntry` (`systemServerHooked` + `hookedPackages` set) and all `FeatureHook` modules so repeated `onPackageReady` (`isFirstPackage = true`) dispatches triggered by Vector's `LoadedApkCreateCLHooker` on Split-APK / `ClassLoader` updates never register duplicate hooks.
+  - Added `MotionEvent.downTime` gesture identity deduplication and `40ms..400ms` double-tap interval bounds inside `DoubleTapToSleepHook`, eliminating accidental single-tap screen-off on Pixel Launcher (Android 17 `CP4A` / Vector).
+- 🔄 **SystemUI Broadcasts & Cold-Reboot LSPosed Settings Sync Hardening**:
+  - Switched `SystemUiEventHub` and `SettingsActivity` dynamic system broadcast receivers from `Context.RECEIVER_NOT_EXPORTED` to `Context.RECEIVER_EXPORTED` for Android 14+ screen power, `USER_PRESENT`, battery, and power-save delivery.
+  - Added `BatteryManager` capacity/status fallback probing in `SystemUiEventHub` when early Direct Boot boots have not yet emitted a sticky `ACTION_BATTERY_CHANGED` broadcast, self-healing Keyguard pause evaluation in `NetworkTrafficHook`, and superclass `mView` field resolution in `BatteryPercentViewInjector`.
+  - Hardened cold-reboot and cross-framework synchronization with `<queries>` visibility in `AndroidManifest.xml`, automatic `_prefs_revision` incrementing in `RemotePrefProvider#handlePut`, authoritative `deRev >= currentRevision` reconciliation in `ModuleSettings`, deferred (`1.5s`, `5s`, `12s`), `Application#onCreate`, and `ACTION_USER_PRESENT` unlock DE retries in `ProcessRuntime`, immediate IPC broadcast upon `XposedService` bind plus daemon-executor `syncAllAsync()` in `SettingsRepository` & `SettingsViewModel`, and always-on `Logger.e` visibility for `Settings`, `Ipc`, and `SystemUiEventHub`.
+  - Documented LSPosed vs. Vector settings-sync architecture and recommendations in `README.md` / `README_ZHT.md`, added `XposedEntryTest`, and expanded unit test suites across 9 test classes.
+
 ### v1.4.3
 - 🛡️ **Runtime Hook Circuit Breaker (`FeatureHealthGuard`)**:
   - Added lock-free per-feature circuit breakers (`FeatureCircuitHandle` and `FeatureHealthGuard`, default threshold 5 consecutive failures) with zero-allocation volatile fast-path checks and single-shot `[CircuitOpen]` diagnostics under `PXTK_Hook`.

@@ -155,4 +155,31 @@ class ModuleSettingsTest {
         assertFalse(lastFullSync)
         assertTrue(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
     }
+
+    @Test
+    fun testDeReconciliationOverwritesEqualRevisionAndTracksReconciledFlag() {
+        Robolectric.setupContentProvider(RemotePrefProvider::class.java, IpcContract.PROVIDER_AUTHORITY)
+
+        remotePrefs.edit(commit = true) {
+            putBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, true)
+            putLong(PreferenceKeys.PREFS_REVISION, 25L)
+        }
+        val dePrefs = context.createDeviceProtectedStorageContext()
+            .getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        dePrefs.edit(commit = true) {
+            putBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, false)
+            putLong(PreferenceKeys.PREFS_REVISION, 25L)
+        }
+
+        ModuleSettings.initialize(module)
+        assertFalse(ModuleSettings.isDeReconciled)
+        assertTrue(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC))
+
+        assertTrue(ModuleSettings.reconcileWithDeviceProtectedStorage(context))
+        assertTrue(ModuleSettings.isDeReconciled)
+        assertFalse(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC))
+
+        ModuleSettings.resetForTest()
+        assertFalse(ModuleSettings.isDeReconciled)
+    }
 }

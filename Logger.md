@@ -19,7 +19,7 @@ This document defines the official logging rules and standards for the PixelTwea
 5. **Debouncing High-Frequency Events**:
    - High-frequency loops (e.g., 30 FPS drawing, continuous byte polling, repeated toggle sync logs) MUST debounce log output (minimum `2000ms` interval).
 6. **Early Error Visibility**:
-   - Critical initialization and lifecycle errors under tags `Hook` and `Runtime` are ALWAYS emitted via `Logger.e(...)` even before `enable_master_log` has synchronized from storage.
+   - Critical initialization, synchronization, and lifecycle errors under tags `Hook`, `Runtime`, `Settings`, `Ipc`, and `SystemUiEventHub` are ALWAYS emitted via `Logger.e(...)` even before `enable_master_log` has synchronized from storage.
 
 ---
 
@@ -40,10 +40,10 @@ This document defines the official logging rules and standards for the PixelTwea
 | `QuickSettings` | Quick Settings Force Wi-Fi Off | `logQuickSettings` |
 | `Hook` | Module Entry (`XposedEntry`) & Feature Dispatching (Errors Always On) | Core (`isMasterEnabled`) |
 | `Runtime` | Application Context Acquisition & Lifecycle Anchors (Errors Always On) | Core (`isMasterEnabled`) |
-| `Settings` | `ModuleSettings` RemotePrefs & DE Reconciliation | Core (`isMasterEnabled`) |
-| `Ipc` | Targeted Broadcast Dispatching & `XposedServiceHolder` | Core (`isMasterEnabled`) |
+| `Settings` | `ModuleSettings` RemotePrefs & DE Reconciliation (Errors Always On) | Core (`isMasterEnabled`) |
+| `Ipc` | Targeted Broadcast Dispatching & `XposedServiceHolder` (Errors Always On) | Core (`isMasterEnabled`) |
 | `BootReceiver` | System Boot & Direct Boot Self-Healing Sync | Core (`isMasterEnabled`) |
-| `SystemUiEventHub` | Shared SystemUI Screen, Battery & Power Broadcast Multiplexer | Core (`isMasterEnabled`) |
+| `SystemUiEventHub` | Shared SystemUI Screen, Battery & Power Broadcast Multiplexer (Errors Always On) | Core (`isMasterEnabled`) |
 | `Density` | System Density & Tablet Mode Calculations | Core (`isMasterEnabled`) |
 
 ---

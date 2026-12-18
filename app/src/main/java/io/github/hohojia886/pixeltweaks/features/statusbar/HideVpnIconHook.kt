@@ -23,6 +23,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
 import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookModifyArgsGuarded
 import io.github.hohojia886.pixeltweaks.core.xposed.safeDeoptimize
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
@@ -31,6 +32,7 @@ import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Hides the persistent system VPN key icon from the SystemUI status bar on Android 17 CP3A/CP4A.
@@ -57,6 +59,7 @@ object HideVpnIconHook : FeatureHook {
         "status_bar_vpn",
     )
 
+    private val isHooked = AtomicBoolean(false)
     @Volatile internal var isEnabled = false
     @Volatile internal var lastSystemVpnVisibility: Boolean? = null
     @Volatile internal var composeBridge = ComposeRecompositionBridge(TAG)
@@ -75,6 +78,10 @@ object HideVpnIconHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "HideVpnIconHook already installed in ${ctx.packageName}")
+            return
+        }
         isEnabled = ctx.settings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON)
         Logger.i(TAG, "Init", "Initializing HideVpnIconHook (enabled=$isEnabled)")
 
@@ -112,6 +119,7 @@ object HideVpnIconHook : FeatureHook {
 
     /** Clears all cached state, tracked references, and Compose bridge instances for unit test isolation. */
     internal fun resetForTest() {
+        isHooked.set(false)
         isEnabled = false
         lastSystemVpnVisibility = null
         composeBridge = ComposeRecompositionBridge(TAG)
@@ -378,10 +386,14 @@ object HideVpnIconHook : FeatureHook {
             derivedStateClass.declaredConstructors.filter {
                 it.parameterCount >= 1 && it.parameterTypes[0] == function0Class
             }.forEach { ctor ->
-                module.hookBeforeGuarded(ctor, health) { chain ->
+                module.hookModifyArgsGuarded(ctor, health) { chain ->
                     val calculation = chain.args.getOrNull(0)
                     if (calculation != null && isSystemStatusIconsCalculation(calculation, implClass)) {
-                        chain.args[0] = wrapDerivedCalculation(classLoader, function0Class, calculation)
+                        chain.args.toTypedArray().apply {
+                            this[0] = wrapDerivedCalculation(classLoader, function0Class, calculation)
+                        }
+                    } else {
+                        null
                     }
                 }
             }
@@ -507,7 +519,7 @@ object HideVpnIconHook : FeatureHook {
                 clazz.declaredMethods.filter { !Modifier.isAbstract(it.modifiers) }.forEach { method ->
                     when (method.name) {
                         "setIconVisibility" -> {
-                            module.hookBeforeGuarded(method, health) { chain ->
+                            module.hookModifyArgsGuarded(method, health) { chain ->
                                 val slot = chain.args.getOrNull(0)?.toString()
                                 if (isStrictSystemVpnSlot(slot)) {
                                     val requestedVisible = chain.args.getOrNull(1) as? Boolean
@@ -515,9 +527,12 @@ object HideVpnIconHook : FeatureHook {
                                         lastSystemVpnVisibility = requestedVisible
                                     }
                                     if (isEnabled && chain.args.size >= 2) {
-                                        chain.args[1] = false
+                                        return@hookModifyArgsGuarded chain.args.toTypedArray().apply {
+                                            this[1] = false
+                                        }
                                     }
                                 }
+                                null
                             }
                         }
                         "setIcon" -> {
@@ -715,20 +730,26 @@ object HideVpnIconHook : FeatureHook {
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibleState" && !Modifier.isAbstract(it.modifiers) }.forEach { method ->
-                    module.hookBeforeGuarded(method, health) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
+                    module.hookModifyArgsGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookModifyArgsGuarded null
                         if (isEnabled && chain.args.isNotEmpty() && isStrictSystemVpnView(view)) {
-                            chain.args[0] = 2
+                            return@hookModifyArgsGuarded chain.args.toTypedArray().apply {
+                                this[0] = 2
+                            }
                         }
+                        null
                     }
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibility" && !Modifier.isAbstract(it.modifiers) }.forEach { method ->
-                    module.hookBeforeGuarded(method, health) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
+                    module.hookModifyArgsGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookModifyArgsGuarded null
                         if (isEnabled && chain.args.isNotEmpty() && isStrictSystemVpnView(view)) {
-                            chain.args[0] = View.GONE
+                            return@hookModifyArgsGuarded chain.args.toTypedArray().apply {
+                                this[0] = View.GONE
+                            }
                         }
+                        null
                     }
                 }
             }.onFailure { e ->

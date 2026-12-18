@@ -27,6 +27,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Injects a persistent "Clear all" action button into the Pixel Launcher Overview / Recents action bar.
@@ -41,6 +42,7 @@ object ClearAllButtonHook : FeatureHook {
 
     private const val TAG = "ClearAll"
 
+    private val isHooked = AtomicBoolean(false)
     private val clearAllButtonRefs = Collections.synchronizedList(mutableListOf<WeakReference<TextView>>())
     @Volatile internal var isEnabled = true
     private var dismissAllTasksMethod: Method? = null
@@ -56,6 +58,10 @@ object ClearAllButtonHook : FeatureHook {
      * @param ctx Active Launcher [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "ClearAllButtonHook already installed in ${ctx.packageName}")
+            return
+        }
         val health = FeatureHealthGuard.handleFor(name)
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Init", "Initializing ClearAllButtonHook (enabled=$isEnabled)")
@@ -108,6 +114,7 @@ object ClearAllButtonHook : FeatureHook {
 
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
+        isHooked.set(false)
         isEnabled = true
         clearAllButtonRefs.clear()
         dismissAllTasksMethod = null

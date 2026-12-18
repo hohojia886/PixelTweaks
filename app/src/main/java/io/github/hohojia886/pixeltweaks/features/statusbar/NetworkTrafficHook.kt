@@ -79,6 +79,7 @@ object NetworkTrafficHook : FeatureHook {
     private var workerHandler: Handler? = null
     @Volatile private var isPolling = false
 
+    private val isHooked = AtomicBoolean(false)
     private val monitorsRegistered = AtomicBoolean(false)
     private var networkCallbackRef: ConnectivityManager.NetworkCallback? = null
     private var connectivityManagerRef: ConnectivityManager? = null
@@ -190,6 +191,10 @@ object NetworkTrafficHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "NetworkTrafficHook already installed in ${ctx.packageName}")
+            return
+        }
         applySettingsSnapshot(ctx.settings)
         Logger.i(TAG, "Started", "Initializing NetworkTrafficHook (enabled=$isEnabled, interval=${updateInterval / 1000}s)")
 
@@ -271,6 +276,7 @@ object NetworkTrafficHook : FeatureHook {
         networkCallbackRef = null
         SystemUiEventHub.removeScreenListener(screenListener)
         SystemUiEventHub.removeUserPresentListener(userPresentListener)
+        isHooked.set(false)
         monitorsRegistered.set(false)
         isEnabled = true
         updateInterval = 1000L
@@ -387,6 +393,12 @@ object NetworkTrafficHook : FeatureHook {
     }
 
     internal fun evaluatePollingState() {
+        if (isPausedForKeyguard) {
+            val probeCtx = firstLiveViewContext() ?: ProcessRuntime.currentContext
+            if (probeCtx != null && !isKeyguardLocked(probeCtx)) {
+                isPausedForKeyguard = false
+            }
+        }
         if (shouldPoll()) {
             startPolling()
             uiHandler.post {

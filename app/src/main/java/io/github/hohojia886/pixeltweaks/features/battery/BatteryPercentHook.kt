@@ -9,6 +9,7 @@ import io.github.hohojia886.pixeltweaks.core.ui.StatusBarTintManager
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHook
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Facade coordinating standalone right-side status bar battery percentage replacement inside SystemUI
@@ -28,6 +29,7 @@ object BatteryPercentHook : FeatureHook {
     private const val TAG = "Battery"
     internal const val VIEW_TAG = "PX_RIGHT_BATTERY_PERCENT_TAG"
 
+    private val isHooked = AtomicBoolean(false)
     @Volatile internal var isEnabled = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -67,6 +69,10 @@ object BatteryPercentHook : FeatureHook {
      * @param ctx Active SystemUI [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "BatteryPercentHook already installed in ${ctx.packageName}")
+            return
+        }
         isEnabled = ctx.settings.getBoolean(PreferenceKeys.ENABLE_STATUSBAR_BATTERY_PERCENT)
         Logger.i(TAG, "Init", "Initializing BatteryPercentHook (enabled=$isEnabled)")
 
@@ -117,5 +123,16 @@ object BatteryPercentHook : FeatureHook {
             hasComposeBridge = composeBridge.isAvailable(),
             refreshStockBattery = { suppressor.refreshAll() },
         )
+    }
+
+    /** Resets singleton hook state, views, controller, and Compose bridge for deterministic unit tests. */
+    internal fun resetForTest() {
+        isHooked.set(false)
+        isEnabled = false
+        viewInjector.pendingPercentVisibilitySync.set(false)
+        viewInjector.trackedPercentTextViews.clear()
+        suppressor.clearShadeHeaderTracking()
+        stateController.resetForTest()
+        composeBridge.resetForTest()
     }
 }

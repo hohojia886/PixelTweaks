@@ -159,6 +159,44 @@ inline fun XposedModule.hookInterceptGuarded(
 }
 
 /**
+ * Installs a guarded before-method argument mutator backed by [health].
+ *
+ * In libxposed API 102, `chain.args` returns an unmodifiable [List], so mutations in place throw
+ * [UnsupportedOperationException]. Returning a non-null array from [block] passes the copied
+ * arguments via `chain.proceed(modifiedArgs)` strictly outside the module's exception boundary;
+ * returning `null` delegates via `chain.proceed()` with original arguments intact.
+ *
+ * @param method Target [Executable] to hook.
+ * @param health Circuit breaker handle owning this callback.
+ * @param block Argument-builder callback returning replacement argument array, or `null` to leave unchanged.
+ * @return Handle representing the registered hook.
+ */
+inline fun XposedModule.hookModifyArgsGuarded(
+    method: Executable,
+    health: FeatureCircuitHandle,
+    crossinline block: (XposedInterface.Chain) -> Array<Any?>?,
+): XposedInterface.HookHandle {
+    return this.hook(method).intercept { chain ->
+        var modifiedArgs: Array<Any?>? = null
+        if (!health.isTripped) {
+            try {
+                modifiedArgs = block(chain)
+                health.recordSuccess()
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                health.recordFailure(t, method.name)
+            }
+        }
+        if (modifiedArgs != null) {
+            chain.proceed(modifiedArgs)
+        } else {
+            chain.proceed()
+        }
+    }
+}
+
+/**
  * Attempts to deoptimize a caller [executable] so AOT-compiled methods cannot inline hooked callees.
  * Wraps framework `deoptimize` calls cleanly and logs failures instead of throwing.
  *

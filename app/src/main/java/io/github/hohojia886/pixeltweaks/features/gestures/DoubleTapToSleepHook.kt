@@ -43,12 +43,14 @@ import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
  * Handles double-tap gestures on status bar, lockscreen, and launcher workspace to turn off the screen.
- * Uses touch distance slop math, `400ms` tap windows, bouncer typing protection, and wake-guard timing.
+ * Uses touch distance slop math, `40ms..400ms` tap windows, `MotionEvent.downTime` deduplication,
+ * bouncer typing protection, and wake-guard timing.
  */
 object DoubleTapToSleepHook : FeatureHook {
 
@@ -57,11 +59,22 @@ object DoubleTapToSleepHook : FeatureHook {
 
     private const val TAG = "DT2S"
 
+    /** Minimum inter-tap interval matching AOSP `DOUBLE_TAP_MIN_TIME` to filter phantom bounce events. */
+    internal const val MIN_DOUBLE_TAP_INTERVAL_MS = 40L
+
+    /** Maximum inter-tap interval before a double-tap sequence expires. */
+    internal const val MAX_DOUBLE_TAP_INTERVAL_MS = 400L
+
+    /** Minimum cooldown after screen wake to suppress accidental unlock-time sleeps. */
+    private const val WAKE_GUARD_MS = 500L
+
     private val WATCHED_KEYS = setOf(
         PreferenceKeys.ENABLE_DT_LAUNCHER,
         PreferenceKeys.ENABLE_DT_LOCKSCREEN,
         PreferenceKeys.ENABLE_DT_STATUSBAR,
     )
+
+    private val isHooked = AtomicBoolean(false)
 
     @Volatile internal var isDtLauncherEnabled = true
     @Volatile internal var isDtLockscreenEnabled = true
@@ -69,8 +82,9 @@ object DoubleTapToSleepHook : FeatureHook {
 
     @Volatile private var isBouncerShowing = false
     @Volatile private var lastUnlockInteractionTime = 0L
-    @Volatile private var lastWakeTime = 0L
+    @Volatile internal var lastWakeTime = 0L
 
+    private var lastDownEventTime = -1L
     private var lastDownTime = 0L
     private var lastDownX = 0f
     private var lastDownY = 0f
@@ -91,6 +105,10 @@ object DoubleTapToSleepHook : FeatureHook {
      * @param ctx Active process [HookContext].
      */
     override fun onHook(ctx: HookContext) {
+        if (!isHooked.compareAndSet(false, true)) {
+            Logger.d(TAG, "Skipped", "DoubleTapToSleepHook already installed in ${ctx.packageName}")
+            return
+        }
         applySettingsSnapshot(ctx.settings)
         Logger.i("Hook", "Started", "Initializing DoubleTapToSleepHook in ${ctx.packageName} (L=$isDtLauncherEnabled, LS=$isDtLockscreenEnabled, SB=$isDtStatusbarEnabled)")
 
@@ -131,6 +149,7 @@ object DoubleTapToSleepHook : FeatureHook {
     /** Resets singleton state for unit test isolation. */
     internal fun resetForTest() {
         io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.removeScreenListener(screenListener)
+        isHooked.set(false)
         isDtLauncherEnabled = true
         isDtLockscreenEnabled = true
         isDtStatusbarEnabled = true
@@ -140,9 +159,68 @@ object DoubleTapToSleepHook : FeatureHook {
         cachedGoToSleepMethod = null
         lastUnlockInteractionTime = 0L
         lastWakeTime = 0L
+        lastDownEventTime = -1L
         lastDownTime = 0L
         lastDownX = 0f
         lastDownY = 0f
+    }
+
+    /**
+     * Evaluates an `ACTION_DOWN` gesture event against double-tap timing (`40ms..400ms`), spatial slop,
+     * wake cooldown, and `MotionEvent.downTime` gesture identity deduplication.
+     *
+     * @param downEventTimeMs Hardware gesture start timestamp from `MotionEvent.downTime`.
+     * @param nowUptimeMs Current uptime milliseconds when the hook observes the event.
+     * @param x Raw X coordinate in screen pixels.
+     * @param y Raw Y coordinate in screen pixels.
+     * @param maxDoubleTapDistancePx Maximum allowed Euclidean distance between the two taps.
+     * @return `true` when this down event completes a valid double-tap; `false` otherwise.
+     */
+    internal fun evaluateDoubleTapDown(
+        downEventTimeMs: Long,
+        nowUptimeMs: Long,
+        x: Float,
+        y: Float,
+        maxDoubleTapDistancePx: Float,
+    ): Boolean {
+        if (lastWakeTime > 0L && (nowUptimeMs - lastWakeTime) in 0L until WAKE_GUARD_MS) {
+            return false
+        }
+
+        // Ignore duplicate callbacks carrying the exact same hardware MotionEvent.downTime so
+        // re-dispatched or multi-pass intercept calls never interpret a single tap as two taps.
+        if (lastDownEventTime >= 0L && downEventTimeMs == lastDownEventTime) {
+            return false
+        }
+
+        val eventDelta = if (lastDownEventTime >= 0L) downEventTimeMs - lastDownEventTime else -1L
+        val wallDelta = if (lastDownTime > 0L) nowUptimeMs - lastDownTime else -1L
+        val dx = x - lastDownX
+        val dy = y - lastDownY
+        val distance = sqrt((dx * dx + dy * dy).toDouble())
+
+        val isDoubleTap = lastDownEventTime >= 0L &&
+            eventDelta in MIN_DOUBLE_TAP_INTERVAL_MS..MAX_DOUBLE_TAP_INTERVAL_MS &&
+            wallDelta in MIN_DOUBLE_TAP_INTERVAL_MS..MAX_DOUBLE_TAP_INTERVAL_MS &&
+            distance < maxDoubleTapDistancePx
+
+        if (isDoubleTap) {
+            lastDownEventTime = -1L
+            lastDownTime = 0L
+            return true
+        }
+
+        lastDownEventTime = downEventTimeMs
+        lastDownTime = nowUptimeMs
+        lastDownX = x
+        lastDownY = y
+        return false
+    }
+
+    /** Clears pending double-tap state on multi-touch, cancellation, or excessive finger drag. */
+    internal fun clearPendingTap() {
+        lastDownEventTime = -1L
+        lastDownTime = 0L
     }
 
     /**
@@ -341,35 +419,26 @@ object DoubleTapToSleepHook : FeatureHook {
         ProcessRuntime.notifyContextAvailable(view.context)
         when (ev.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
-                lastDownTime = 0L
+                clearPendingTap()
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
                 if (lastDownTime > 0L) {
                     val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
                     if (isDragExceeded(ev.rawX - lastDownX, ev.rawY - lastDownY, slop)) {
-                        lastDownTime = 0L
+                        clearPendingTap()
                     }
                 }
                 return false
             }
             MotionEvent.ACTION_DOWN -> {
                 val now = SystemClock.uptimeMillis()
-                if ((now - lastWakeTime) < 500) return false
-
-                val x = ev.rawX
-                val y = ev.rawY
-                val dx = x - lastDownX
-                val dy = y - lastDownY
-                val distance = sqrt((dx * dx + dy * dy).toDouble())
-
                 val viewConfig = ViewConfiguration.get(view.context)
                 val maxDoubleTapDistance = max(
                     viewConfig.scaledDoubleTapSlop.toFloat(),
                     viewConfig.scaledTouchSlop * 3f,
                 )
-                if (now - lastDownTime < 400 && distance < maxDoubleTapDistance) {
-                    lastDownTime = 0L
+                if (evaluateDoubleTapDown(ev.downTime, now, ev.rawX, ev.rawY, maxDoubleTapDistance)) {
                     if (isLauncher) {
                         Logger.i(TAG, "Running", "Sending sleep request from Launcher")
                         BroadcastSender.sendSleepRequest(view.context)
@@ -379,10 +448,6 @@ object DoubleTapToSleepHook : FeatureHook {
                     }
                     return true
                 }
-
-                lastDownTime = now
-                lastDownX = x
-                lastDownY = y
             }
         }
         return false

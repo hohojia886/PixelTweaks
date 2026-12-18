@@ -3,6 +3,7 @@ package io.github.hohojia886.pixeltweaks.features.statusbar
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
+import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
@@ -18,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -66,7 +68,7 @@ class NetworkTrafficHookTest {
         NetworkTrafficHook.isScreenOn = true
         NetworkTrafficHook.hasActiveNetwork = true
         NetworkTrafficHook.isPausedForKeyguard = false
-        kotlin.test.assertTrue(NetworkTrafficHook.shouldPoll())
+        assertTrue(NetworkTrafficHook.shouldPoll())
 
         NetworkTrafficHook.hasActiveNetwork = false
         assertFalse(NetworkTrafficHook.shouldPoll())
@@ -85,5 +87,21 @@ class NetworkTrafficHookTest {
         assertEquals("12M", NetworkTrafficHook.formatSpeedForTest(12_000_000L))
         assertEquals("1.5G", NetworkTrafficHook.formatSpeedForTest(1_500_000_000L))
         assertEquals("12G", NetworkTrafficHook.formatSpeedForTest(12_000_000_000L))
+    }
+
+    @Test
+    fun testEvaluatePollingStateSelfHealsStaleKeyguardPauseWhenUnlocked() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ProcessRuntime.notifyContextAvailable(context)
+
+        NetworkTrafficHook.isEnabled = true
+        NetworkTrafficHook.isScreenOn = true
+        NetworkTrafficHook.hasActiveNetwork = true
+        NetworkTrafficHook.isPausedForKeyguard = true
+
+        NetworkTrafficHook.evaluatePollingState()
+
+        assertFalse(NetworkTrafficHook.isPausedForKeyguard)
+        assertTrue(NetworkTrafficHook.shouldPoll())
     }
 }

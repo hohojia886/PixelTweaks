@@ -19,17 +19,21 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Primary libxposed API 102 entry point registered in `META-INF/xposed/java_init.list`.
  *
  * Uses [onSystemServerStarting] for `system_server` and [onPackageReady] (`isFirstPackage == true`)
  * for app processes so custom `AppComponentFactory` class loaders are ready before hooks install
- * and secondary package loads inside an already-hooked process never re-trigger setup.
+ * and secondary package or Split-APK loads inside an already-hooked process never re-trigger setup.
  */
 class XposedEntry : XposedModule() {
 
     @Volatile private var isSystemServerProcess = false
+    private val systemServerHooked = AtomicBoolean(false)
+    private val hookedPackages = ConcurrentHashMap.newKeySet<String>()
 
     private val features: List<FeatureHook> = listOf(
         PackageManagerHook,
@@ -71,6 +75,10 @@ class XposedEntry : XposedModule() {
      */
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         super.onSystemServerStarting(param)
+        if (!systemServerHooked.compareAndSet(false, true)) {
+            Logger.d("Hook", "Skipped", "Ignoring duplicate onSystemServerStarting invocation")
+            return
+        }
         isSystemServerProcess = true
 
         val cl = param.classLoader
@@ -89,8 +97,8 @@ class XposedEntry : XposedModule() {
 
     /**
      * Installs hooks for the main package loaded in an app process once its `AppComponentFactory`
-     * class loader is ready. Ignores secondary shared-UID / context package loads to keep hook
-     * installation strictly single-shot per process.
+     * class loader is ready. Ignores secondary shared-UID loads and repeat Split-APK dispatches
+     * inside already-hooked packages so hook installation remains strictly single-shot per process.
      *
      * @param param Package metadata and resolved [ClassLoader].
      */
@@ -100,6 +108,11 @@ class XposedEntry : XposedModule() {
         if (!param.isFirstPackage) return
 
         val pkgName = param.packageName
+        if (!hookedPackages.add(pkgName)) {
+            Logger.d("Hook", "Skipped", "Ignoring duplicate onPackageReady for already-hooked package: $pkgName")
+            return
+        }
+
         val classLoader = param.classLoader
         val appClassName = param.applicationInfo.className
 

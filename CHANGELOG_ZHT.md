@@ -1,3 +1,16 @@
+### v1.4.4
+- 🔧 **修復 libxposed API 102 不可變參數導致 LSPosed 功能熔斷（`hookModifyArgsGuarded`）**：
+  - 於 `HookExtensions` 新增 `hookModifyArgsGuarded`，將 `HideVpnIconHook`（`DerivedSnapshotState`、`StatusBarIconControllerImpl#setIconVisibility` 及各綁定 VPN 圖示 View）與 `StockBatterySuppressor`（`setVisibleState`、`setVisibility`）原本原地寫入 `chain.args[i] = ...` 的邏輯全面改用複製陣列並透過 `chain.proceed(modifiedArgs)` 傳遞。
+  - 徹底消除 LSPosed 下 `Collections.unmodifiableList` 拋出 `UnsupportedOperationException` 觸發 `FeatureHealthGuard`（`[CircuitOpen]`）進而在 `v1.4.3` 停用系統列 Hook 的問題。
+- 👆 **單次掛鉤防護與雙擊熄屏防誤觸修復**：
+  - 於 `XposedEntry`（`systemServerHooked` 與 `hookedPackages`）及所有 `FeatureHook` 加入冪等單次安裝保護，避免 Vector `LoadedApkCreateCLHooker` 因 Split-APK / `ClassLoader` 重複觸發 `onPackageReady`（`isFirstPackage = true`）而疊加多層相同 Hook。
+  - 於 `DoubleTapToSleepHook` 加入 `MotionEvent.downTime` 同手勢去重與 `40ms..400ms` 有效雙擊間隔門檻，徹底修復 Pixel Launcher（`CP4A`／Vector）桌面單擊即誤觸熄屏的異常。
+- 🔄 **SystemUI 系統廣播與 LSPosed 冷啟動設定同步強化**：
+  - 將 `SystemUiEventHub` 與 `SettingsActivity` 動態系統廣播接收器自 `Context.RECEIVER_NOT_EXPORTED` 改回 Android 14+ 接收系統廣播所需的 `Context.RECEIVER_EXPORTED`。
+  - 新增 `SystemUiEventHub` 的 `BatteryManager` 電量與充電狀態後備探測（解決 Direct Boot 早期尚未發送 sticky 電池廣播的盲點）、`NetworkTrafficHook` 鎖屏狀態自癒檢查，以及 `BatteryPercentViewInjector` 沿父類別階層搜尋 `mView`。
+  - 全面強化冷開機與跨框架同步：`AndroidManifest.xml` 補齊 SystemUI 與 Launcher `<queries>` 套件可見性、`RemotePrefProvider#handlePut` 寫入自動遞增 `_prefs_revision`、`ModuleSettings` 採用 `deRev >= currentRevision` 權威對帳、`ProcessRuntime` 新增延遲排程（`1.5s`、`5s`、`12s`）、`Application#onCreate` 與 `ACTION_USER_PRESENT` 解鎖後自動重試對帳、`SettingsRepository` 於 `XposedService` 綁定時立即補發全量廣播並改以背景常駐執行緒 `syncAllAsync()` 完成離開頁同步，且將 `Settings`、`Ipc` 與 `SystemUiEventHub` 錯誤納入無條件 `Logger.e` 輸出。
+  - 於 `README.md` / `README_ZHT.md` 補充 LSPosed 與 Vector 設定同步差異說明，新增 `XposedEntryTest` 並擴充 9 組單元測試覆蓋所有回歸情境。
+
 ### v1.4.3
 - 🛡️ **執行期 Hook 熔斷保護機制（`FeatureHealthGuard`）**：
   - 新增無鎖且熱路徑零配置的每功能獨立熔斷器（`FeatureCircuitHandle` 與 `FeatureHealthGuard`，預設連續失敗 5 次自動熔斷），於 `PXTK_Hook` 僅發送單次 `[CircuitOpen]` 紀錄。

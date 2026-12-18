@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.features.battery.BatteryPercentHook
@@ -32,8 +33,10 @@ class HookWiringTest {
 
     @Before
     fun setUp() {
+        FeatureHealthGuard.resetForTest()
         ModuleSettings.resetForTest()
         ProcessRuntime.resetForTest()
+        BatteryPercentHook.resetForTest()
         EasyUnlockHook.resetForTest()
         PackageManagerHook.resetForTest()
         EnergyRingHook.resetForTest()

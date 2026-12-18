@@ -10,8 +10,8 @@ import io.github.hohojia886.pixeltweaks.core.xposed.FeatureCircuitHandle
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.HookProceed
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
 import io.github.hohojia886.pixeltweaks.core.xposed.hookInterceptGuarded
+import io.github.hohojia886.pixeltweaks.core.xposed.hookModifyArgsGuarded
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -259,19 +259,27 @@ internal class StockBatterySuppressor(
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibleState" }.forEach { method ->
-                    module.hookBeforeGuarded(method, health) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
+                    module.hookModifyArgsGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookModifyArgsGuarded null
                         if (isEnabledProvider() && isStockBatteryView(view) && chain.args.isNotEmpty()) {
-                            chain.args[0] = 2 // STATE_HIDDEN
+                            chain.args.toTypedArray().apply {
+                                this[0] = 2 // STATE_HIDDEN
+                            }
+                        } else {
+                            null
                         }
                     }
                 }
 
                 clazz.declaredMethods.filter { it.name == "setVisibility" }.forEach { method ->
-                    module.hookBeforeGuarded(method, health) { chain ->
-                        val view = chain.thisObject as? View ?: return@hookBeforeGuarded
+                    module.hookModifyArgsGuarded(method, health) { chain ->
+                        val view = chain.thisObject as? View ?: return@hookModifyArgsGuarded null
                         if (isEnabledProvider() && isStockBatteryView(view) && chain.args.isNotEmpty()) {
-                            chain.args[0] = View.GONE
+                            chain.args.toTypedArray().apply {
+                                this[0] = View.GONE
+                            }
+                        } else {
+                            null
                         }
                     }
                 }

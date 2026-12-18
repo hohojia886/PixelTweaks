@@ -283,18 +283,14 @@ class SettingsViewModel(
                 isForeground = true
                 startBatteryAutoRefresh()
                 syncSecurityTimersState()
-                viewModelScope.launch(Dispatchers.IO) {
-                    repository.syncAll()
-                }
+                repository.syncAllAsync()
             }
 
             is SettingsEvent.OnPause -> {
                 isForeground = false
                 stopBatteryAutoRefresh()
                 stopSecurityTimers()
-                viewModelScope.launch(Dispatchers.IO) {
-                    repository.syncAll()
-                }
+                repository.syncAllAsync()
             }
 
             is SettingsEvent.OnScreenOff -> {

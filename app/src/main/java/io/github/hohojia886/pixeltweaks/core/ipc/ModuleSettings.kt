@@ -57,6 +57,10 @@ object ModuleSettings {
     @Volatile private var currentRevision: Long = 0L
     @Volatile private var loadedAnyRemoteKeys: Boolean = false
 
+    /** Indicates whether a non-empty DE bundle has been reconciled from [RemotePrefProvider]. */
+    @Volatile var isDeReconciled: Boolean = false
+        private set
+
     /**
      * Initializes [ModuleSettings] from `XposedModule.getRemotePreferences` and subscribes to live changes.
      * Only reads keys actually present in `prefs.all` so empty RemotePreferences caches never masquerade
@@ -117,12 +121,14 @@ object ModuleSettings {
      * Must only be called with a valid process [Context] (real `Application` context or `system_server`)
      * so `AMS`/`AppOps` package verification succeeds.
      *
-     * Overwrites in-memory values when `RemotePreferences` was empty OR when DE carries a newer `_prefs_revision`.
-     * Even when revisions match, backfills any keys absent from `RemotePreferences` (such as `expected_pass_len`).
+     * Overwrites in-memory values when `RemotePreferences` was empty OR when DE carries an equal or newer
+     * `_prefs_revision` (`deRev >= currentRevision`, treating DE storage as the synchronous source of truth).
+     * Even when stale revisions exist, backfills any missing keys absent from `RemotePreferences`.
      *
      * @param context Valid Application or SystemServer [Context].
+     * @return `true` when [RemotePrefProvider] returned a populated settings bundle; `false` otherwise.
      */
-    fun reconcileWithDeviceProtectedStorage(context: Context) {
+    fun reconcileWithDeviceProtectedStorage(context: Context): Boolean {
         val cpBundle = runCatching {
             context.contentResolver.call(IpcContract.PROVIDER_URI.toUri(), "get", null, null)
         }.onFailure { e ->
@@ -131,13 +137,13 @@ object ModuleSettings {
 
         if (cpBundle == null || cpBundle.isEmpty) {
             Logger.d(TAG, "Sync", "RemotePrefProvider returned empty bundle; skipping DE reconciliation")
-            return
+            return false
         }
 
         val changedKeys = linkedSetOf<String>()
         synchronized(stateLock) {
             val deRev = (cpBundle.get(PreferenceKeys.PREFS_REVISION) as? Number)?.toLong() ?: 0L
-            val shouldOverwrite = !loadedAnyRemoteKeys || deRev > currentRevision
+            val shouldOverwrite = !loadedAnyRemoteKeys || deRev >= currentRevision
 
             cpBundle.keySet().forEach { key ->
                 val normalized = normalizeForKey(key, cpBundle.get(key)) ?: return@forEach
@@ -158,6 +164,7 @@ object ModuleSettings {
             }
             if (cpBundle.keySet().isNotEmpty()) {
                 loadedAnyRemoteKeys = true
+                isDeReconciled = true
             }
         }
 
@@ -167,6 +174,7 @@ object ModuleSettings {
         } else {
             Logger.d(TAG, "Sync", "DE reconciliation complete; cache already up-to-date (rev=$currentRevision)")
         }
+        return true
     }
 
     /**
@@ -311,6 +319,7 @@ object ModuleSettings {
             observers.clear()
             currentRevision = 0L
             loadedAnyRemoteKeys = false
+            isDeReconciled = false
         }
     }
 

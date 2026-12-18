@@ -65,6 +65,9 @@ object SystemUiEventHub {
     fun ensureRegistered(context: Context) {
         val targetContext = context.applicationContext ?: context
         if (!registered.compareAndSet(false, true)) {
+            if (batteryState.level < 0) {
+                probeInitialBattery(targetContext)
+            }
             return
         }
         appContext = targetContext
@@ -80,18 +83,7 @@ object SystemUiEventHub {
             Logger.d(TAG, "InitProbe", "PowerManager interactive/powersave probe skipped: ${throwable.message}")
         }
 
-        // Seed initial sticky battery state without requiring a live ACTION_BATTERY_CHANGED delivery.
-        runCatching {
-            val stickyBattery = targetContext.registerReceiver(
-                null,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            )
-            if (stickyBattery != null) {
-                batteryState = parseBatteryIntent(stickyBattery)
-            }
-        }.onFailure { throwable ->
-            Logger.d(TAG, "InitProbe", "Sticky battery probe skipped: ${throwable.message}")
-        }
+        probeInitialBattery(targetContext)
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -112,12 +104,54 @@ object SystemUiEventHub {
         }
 
         runCatching {
-            targetContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            // System and privileged framework broadcasts (screen, unlock, battery) can originate from
+            // AID/privileged senders outside the system UID, so RECEIVER_EXPORTED is required on Android 14+.
+            targetContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             registeredReceiver = receiver
             Logger.i(TAG, "HookInit", "Registered unified SystemUiEventHub receiver")
         }.onFailure { throwable ->
             registered.set(false)
             Logger.e(TAG, "Error", "Failed to register SystemUiEventHub receiver: ${throwable.message}", throwable)
+        }
+    }
+
+    private fun probeInitialBattery(targetContext: Context) {
+        runCatching {
+            val stickyBattery = targetContext.registerReceiver(
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            )
+            if (stickyBattery != null) {
+                val parsed = parseBatteryIntent(stickyBattery)
+                if (parsed.level >= 0) {
+                    dispatchBatteryState(parsed)
+                    return
+                }
+            }
+        }.onFailure { throwable ->
+            Logger.d(TAG, "InitProbe", "Sticky battery probe skipped: ${throwable.message}")
+        }
+
+        // Fall back to BatteryManager properties if Direct Boot startup has not emitted a sticky broadcast yet.
+        runCatching {
+            val bm = targetContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return
+            val capacity = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val status = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS)
+            val isCharging = bm.isCharging ||
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            if (capacity in 0..100) {
+                dispatchBatteryState(
+                    SystemBatteryState(
+                        level = capacity,
+                        isCharging = isCharging,
+                        status = if (status > 0) status else BatteryManager.BATTERY_STATUS_UNKNOWN,
+                        plugged = batteryState.plugged,
+                    ),
+                )
+            }
+        }.onFailure { throwable ->
+            Logger.d(TAG, "InitProbe", "BatteryManager fallback probe skipped: ${throwable.message}")
         }
     }
 

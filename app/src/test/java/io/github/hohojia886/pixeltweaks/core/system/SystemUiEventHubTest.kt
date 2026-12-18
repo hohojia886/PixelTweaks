@@ -102,4 +102,25 @@ class SystemUiEventHubTest {
         assertTrue(SystemUiEventHub.isPowerSaveMode)
         assertEquals(true, powerSaveState)
     }
+
+    @Test
+    fun testEnsureRegisteredUsesReceiverExportedAndProbesBatteryManagerFallback() {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val shadowBm = shadowOf(bm)
+        shadowBm.setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 73)
+        shadowBm.setIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS, BatteryManager.BATTERY_STATUS_CHARGING)
+        shadowBm.setIsCharging(true)
+
+        SystemUiEventHub.ensureRegistered(context)
+
+        assertEquals(73, SystemUiEventHub.batteryState.level)
+        assertTrue(SystemUiEventHub.batteryState.isCharging)
+
+        val receivers = shadowOf(context as android.app.Application).registeredReceivers
+        val hubWrapper = receivers.firstOrNull {
+            it.intentFilter.hasAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        assertTrue(hubWrapper != null)
+        assertTrue((hubWrapper.flags and Context.RECEIVER_EXPORTED) != 0)
+    }
 }

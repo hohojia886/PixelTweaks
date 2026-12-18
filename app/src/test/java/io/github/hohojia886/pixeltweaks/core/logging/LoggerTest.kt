@@ -125,6 +125,22 @@ class LoggerTest {
         assertEquals("PXTK_Runtime", lastTag)
         assertEquals("[Error] Anchor hook failed", lastMsg)
 
+        Logger.e("Settings", "Sync", "DE reconciliation failed")
+        assertEquals("PXTK_Settings", lastTag)
+        assertEquals("[Sync] DE reconciliation failed", lastMsg)
+
+        Logger.e("Ipc", "Broadcast", "Sender failed")
+        assertEquals("PXTK_Ipc", lastTag)
+        assertEquals("[Broadcast] Sender failed", lastMsg)
+
+        Logger.e("SystemUiEventHub", "Error", "Receiver registration failed")
+        assertEquals("PXTK_SystemUiEventHub", lastTag)
+        assertEquals("[Error] Receiver registration failed", lastMsg)
+
+        lastTag = ""
+        Logger.i("Settings", "Sync", "Suppressed info when master off")
+        assertEquals("", lastTag)
+
         Logger.isMasterEnabled = true
         Logger.i("Security", "Active", "Bypassed package check")
         assertEquals("PXTK_Security", lastTag)
