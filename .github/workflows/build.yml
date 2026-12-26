@@ -75,6 +75,69 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Cache Robolectric SDK 34 artifact
+        if: ${{ inputs.run_tests }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+          key: robolectric-sdk34-14-robolectric-10818077-i7
+
+      - name: Ensure Robolectric SDK 34 artifact is cached
+        if: ${{ inputs.run_tests }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ART_VER="14-robolectric-10818077-i7"
+          REL_PATH="org/robolectric/android-all-instrumented/$ART_VER"
+          DEST_DIR="$HOME/.m2/repository/$REL_PATH"
+          JAR_NAME="android-all-instrumented-$ART_VER.jar"
+          EXPECTED_SHA512="7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455"
+
+          if [ -f "$DEST_DIR/$JAR_NAME" ] && [ "$(sha512sum "$DEST_DIR/$JAR_NAME" | awk '{print $1}')" = "$EXPECTED_SHA512" ]; then
+            echo "Robolectric SDK 34 artifact verified in local ~/.m2 cache."
+            exit 0
+          fi
+
+          mkdir -p "$DEST_DIR"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          MIRRORS=(
+            "https://maven-central.storage-download.googleapis.com/maven2/$REL_PATH"
+            "https://repo1.maven.org/maven2/$REL_PATH"
+          )
+          FILES=(
+            "$JAR_NAME"
+            "$JAR_NAME.sha512"
+            "android-all-instrumented-$ART_VER.pom"
+            "android-all-instrumented-$ART_VER.pom.sha512"
+          )
+
+          for file in "${FILES[@]}"; do
+            downloaded=false
+            for base in "${MIRRORS[@]}"; do
+              echo "Downloading $file from $base ..."
+              if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$TMP_DIR/$file" "$base/$file"; then
+                downloaded=true
+                break
+              fi
+              echo "Mirror failed for $file ($base); trying next mirror..."
+            done
+            if [ "$downloaded" != "true" ]; then
+              echo "ERROR: Failed to download $file from all mirrors."
+              exit 1
+            fi
+          done
+
+          ACTUAL_SHA512=$(sha512sum "$TMP_DIR/$JAR_NAME" | awk '{print $1}')
+          if [ "$ACTUAL_SHA512" != "$EXPECTED_SHA512" ]; then
+            echo "ERROR: SHA-512 mismatch for $JAR_NAME (got $ACTUAL_SHA512, expected $EXPECTED_SHA512)"
+            exit 1
+          fi
+
+          mv "$TMP_DIR"/* "$DEST_DIR/"
+          echo "Pre-fetched and verified Robolectric SDK 34 artifact in $DEST_DIR."
+
       - name: Run unit tests
         if: ${{ inputs.run_tests }}
         run: ./gradlew :app:testDebugUnitTest --stacktrace
