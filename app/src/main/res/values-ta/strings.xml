@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi ஐ கட்டாயமாக அணைக்கவும்</string>
     <string name="qs_wifi_fix_summary">மாற்றும்போது Wi-Fi ஐ முழுமையாக அணைக்கவும்</string>
+    <string name="qs_brightness_in_qqs">முதல் இழுப்பில் பிரகாச ஸ்லைடர்</string>
+    <string name="qs_brightness_in_qqs_summary">விரைவு அமைப்புகளின் முதல் இரண்டு வரிசைகளுக்கு மேல் பிரகாச ஸ்லைடரைக் காட்டு</string>
+    <string name="qs_auto_brightness">தானியங்கி பிரகாச பொத்தான்</string>
+    <string name="qs_auto_brightness_summary">பிரகாச ஸ்லைடர் அருகே தானியங்கி பிரகாச மாற்றியைச் சேர்</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">கட்டுப்பாடற்ற திரைப்பிடிப்புகள்</string>

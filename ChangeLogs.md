@@ -1,3 +1,19 @@
+### v1.4.6
+- ☀️ **Brightness Slider in First Pull-Down (QQS)**:
+  - Displays the native Android 17 `BrightnessSliderContainer` directly above the two rows of Quick Tiles on the first status bar pull-down across both `QSFragmentCompose` (`QuickQuickSettingsLayout` + `QuickSettingsLayout`) and `SceneContainer` (`ShadeSceneKt#MediaAndQqsLayout*` + `ToSingleShadeTransitionKt#toSingleShadeTransition`) Compose pipelines.
+  - Shares the slider element key seamlessly into expanded Quick Settings, includes optional `DrawPunchHoleElement` notification cutout tracking, honors `qs_brightness_margin_top` spacing and `shade_panel_fallback` mirror colors, and automatically yields in Split Shade / landscape / Tablet Mode (`mediaInRow == true` or `config_use_split_notification_shade`).
+  - Wired into `ComposeRecompositionBridge` for instant live toggles (clearing weak slot caches automatically) and protected with immutable-safe `hookModifyArgsGuarded` plus single-shot `AtomicBoolean` guards.
+- 🔆 **Auto-Brightness Toggle Button Beside Brightness Slider**:
+  - Adds a native Material 3 morphing adaptive-brightness toggle (`AutoBrightnessToggleView`, squircle↔pill animation, `200ms` `PathInterpolator`, dynamic SystemUI `materialColor*` theming, and programmatic 24x24 sun + `A`/`M` vector paths requiring zero module APK resources) aligned at `CenterEnd` of the brightness slider in both QQS and expanded QS.
+  - Tap toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` with haptic feedback and live `ContentObserver` sync; long press opens Display Settings and collapses the notification shade.
+  - Automatically skips mirrored drag overlays (`DrawInContainer*` / `DrawInOverlay*` / `ContainerElement`), preserves Compose slot-table stability on forced-restart frames (`changed and 1`), unwraps slider `Modifier` padding cleanly when toggled off, and automatically disables itself if a ROM ships native `drawAutoBrightnessButton`.
+- 🛡️ **Fault Isolation, Localization & Tests**:
+  - Isolated `QsBrightnessHook` into three independent `FeatureHealthGuard` circuit handles (`QsBrightness-Fragment`, `QsBrightness-Scene`, `QsBrightness-AutoButton`).
+  - Added full translations across all 19 `strings.xml` locales (default off for both switches) and added `QsBrightnessHookTest` covering reactive recomposition, single-shot guards, QQS prepend ordering, double-wrap prevention, modifier padding/unwrapping, restart-bit detection, 3-circuit isolation, and `AutoBrightnessToggleView` lifecycle.
+- 🙏 **Credits & Acknowledgments**:
+  - Compose QQS brightness slider slot reordering & `SceneContainer` `BrightnessSliderContainer` replay reference inspired by [Iconify](https://github.com/Mahmud0808/Iconify) (DrDisagree) and [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next).
+  - Adaptive brightness toggle button design, Material 3 vector path glyphs (sun + `A`/`M`), and Compose mirror-skip / restart-bit handling inspired by [LineageOS](https://github.com/LineageOS), [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next), and [PixelInjector](https://github.com/hxreborn/PixelInjector).
+
 ### v1.4.5
 - 🛡️ **Hide VPN Icon Hardening & Rapid-Toggle Stability**:
   - Removed obsolete CP2A `Settings.Secure` (`icon_blacklist`) main-thread read/writes from `HideVpnIconHook` (`SystemStatusIconsViewModelImpl` renders directly from Compose on Android 17 `CP3A`/`CP4A`).

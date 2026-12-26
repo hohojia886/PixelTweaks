@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**Version:** v1.4.5  
+**Version:** v1.4.6  
 **Target:** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 **Language:** **English** | [繁體中文 (Traditional Chinese)](README_ZHT.md)
@@ -28,7 +28,7 @@ A professional, high-performance Xposed module tailored specifically for Google 
   <em>(Click any image to view full size)</em>
 </p>
 
-## ✨ Features (v1.4.5)
+## ✨ Features (v1.4.6)
 
 ### 📶 Status Bar
 - **Status Bar Battery Percent**: Displays clean text battery percentage (e.g. `100%`) at the far-right of the status bar, suppressing stock Android 17 Compose status bar battery icons (`UnifiedBatteryKt`) while preserving the Quick Settings Shade Header battery and matching Clock typography, tint, feature-gated charging pulse, and cached SystemUI styling.
@@ -39,6 +39,8 @@ A professional, high-performance Xposed module tailored specifically for Google 
 ### 🧩 Interface & Quick Settings
 - **Clear All Button**: Adds a native-style "Clear all" button (or floating tablet pill) across Pixel Launcher Recents views (`WeakReference` multi-instance tracking with cached Launcher resources).
 - **Force Wi-Fi Off**: Bypasses "Pause Wi-Fi" behavior, forcing an immediate complete shutdown (`setWifiEnabled(false)`) when toggled off.
+- **Brightness Slider in First Pull-Down (QQS)**: Shows the native Android 17 brightness slider directly above the first two rows of Quick Tiles across both `QSFragmentCompose` and `SceneContainer` (`ShadeSceneKt`) pipelines, seamlessly sharing the slider element into expanded QS and yielding automatically in Split Shade / Tablet Mode.
+- **Auto-Brightness Button**: Adds a Material 3 morphing adaptive-brightness toggle beside the brightness slider (tap to toggle, long-press to open Display Settings, programmatic vector icon with zero module-resource dependency, auto-hidden on mirrored drag overlays).
 - **Tablet Mode**: Dynamically calculates (`maximumWindowMetrics`) and applies target display density (`sw >= 600dp`) for tablet UI layout via `system_server`.
 
 ### 🎨 Gestures & Interactions
@@ -62,11 +64,11 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Per-App Language Selection**: Native Android 13+ language switcher supporting 18 Pixel market languages.
 - **System Build Number**: Displays current firmware `Build.DISPLAY`.
 
-## 🏗️ Architecture (v1.4.5)
+## 🏗️ Architecture (v1.4.6)
 
 PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.pixeltweaks`:
 - **`core/`**: Single-shot Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & immutable-safe guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt)), multi-anchor context & DE-retry runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + DE `deRev >= currentRevision` reconciliation), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), and shared Compose/View/Battery utilities (`core/ui/`).
-- **`features/`**: Isolated `FeatureHook` implementations organized by domain (`battery/`, `statusbar/`, `launcher/`, `gestures/`, `quicksettings/`, `security/`).
+- **`features/`**: Isolated `FeatureHook` implementations organized by domain (`battery/`, `statusbar/`, `launcher/`, `gestures/`, `quicksettings/` incl. `QsBrightnessHook` & `AutoBrightnessToggleView`, `security/`).
 - **`app/`**: Companion UI & IPC host (`PixelTweaksApp`, singleton [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt), singleton [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt), Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt), [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt), MVVM+UDF `presentation/`, and Material 3 Compose `ui/`).
 
 ### 🔄 LSPosed vs. Vector: Settings Synchronization & Lifecycle Differences
@@ -90,7 +92,7 @@ Although both LSPosed and Vector implement `libxposed` API 102, their internal p
 - **Static Scope**: `android` (System Framework), `com.android.systemui`, and Pixel Launcher.
 
 ### Install
-1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.5-debug.apk` or `pixel-tweaks-v1.4.5-release.apk`.
+1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.6-debug.apk` or `pixel-tweaks-v1.4.6-release.apk`.
 2. Install the APK and enable PixelTweaks in your Xposed manager.
 3. Open **PixelTweaks** once (especially on **LSPosed** or after switching frameworks) to clear Android `STOPPED` state and synchronize both DE settings and `RemotePreferences`.
 4. Reboot your device.
@@ -126,6 +128,9 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 ## 📚 Credits & Acknowledgments
 
 - **Inspiration**: Initial concept inspiration from [PixelXpert](https://github.com/siavash79/PixelXpert).
-- **Architecture Reference**: Per-feature runtime fault-isolation concept for `FeatureHealthGuard` inspired by `CrashGuard` in [PixelInjector](https://github.com/hxreborn/PixelInjector).
+- **Architecture & Feature References**:
+  - Per-feature runtime fault-isolation concept for `FeatureHealthGuard` inspired by `CrashGuard`, and Compose brightness mirror-skip / restart-bit handling inspired by `AutoBrightness`, in [PixelInjector](https://github.com/hxreborn/PixelInjector).
+  - Compose QQS brightness slider slot reordering & `SceneContainer` `BrightnessSliderContainer` replay concepts referenced from [Iconify](https://github.com/Mahmud0808/Iconify) (DrDisagree) and [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next).
+  - Adaptive brightness toggle button design and 24x24 sun/`A`/`M` vector glyphs inspired by [LineageOS](https://github.com/LineageOS) and [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next).
 - **Related Projects**: [DialerTweaks](https://github.com/hohojia886/DialerTweaks)
 - **Thanks**: [Android Team](https://github.com/android), [@topjohnwu](https://github.com/topjohnwu), [@rovo89](https://github.com/rovo89), [LSPosed Team](https://github.com/LSPosed), and [Vector Team](https://github.com/JingMatrix/Vector).

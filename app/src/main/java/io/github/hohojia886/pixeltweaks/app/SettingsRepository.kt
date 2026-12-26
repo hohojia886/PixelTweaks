@@ -184,6 +184,8 @@ class SettingsRepository internal constructor(
             dtLockscreen = dePrefs.getBoolean(PreferenceKeys.ENABLE_DT_LOCKSCREEN, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_DT_LOCKSCREEN)),
             dtStatusbar = dePrefs.getBoolean(PreferenceKeys.ENABLE_DT_STATUSBAR, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_DT_STATUSBAR)),
             qsWifiFix = dePrefs.getBoolean(PreferenceKeys.ENABLE_QS_WIFI_FIX, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QS_WIFI_FIX)),
+            qqsBrightnessSlider = dePrefs.getBoolean(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER)),
+            qsAutoBrightness = dePrefs.getBoolean(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS)),
             masterLog = dePrefs.getBoolean(PreferenceKeys.ENABLE_MASTER_LOG, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_MASTER_LOG)),
             logSecurity = dePrefs.getBoolean(PreferenceKeys.LOG_SECURITY, PreferenceDefaults.defaultBoolean(PreferenceKeys.LOG_SECURITY)),
             logInterface = dePrefs.getBoolean(PreferenceKeys.LOG_INTERFACE, PreferenceDefaults.defaultBoolean(PreferenceKeys.LOG_INTERFACE)),

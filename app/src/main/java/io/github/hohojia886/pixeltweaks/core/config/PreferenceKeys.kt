@@ -40,6 +40,8 @@ object PreferenceKeys {
     const val ENABLE_HIDE_VPN_ICON = "enable_hide_vpn_icon"
     const val ENABLE_UNRESTRICTED_SCREENSHOTS = "enable_unrestricted_screenshots"
     const val ENABLE_QS_WIFI_FIX = "enable_qs_wifi_fix"
+    const val ENABLE_QQS_BRIGHTNESS_SLIDER = "enable_qqs_brightness_slider"
+    const val ENABLE_QS_AUTO_BRIGHTNESS = "enable_qs_auto_brightness"
     const val ENABLE_DT_LAUNCHER = "enable_dt_launcher"
     const val ENABLE_DT_LOCKSCREEN = "enable_dt_lockscreen"
     const val ENABLE_DT_STATUSBAR = "enable_dt_statusbar"

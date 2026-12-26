@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">強制關閉 Wi-Fi</string>
     <string name="qs_wifi_fix_summary">切換時完全關閉 Wi-Fi</string>
+    <string name="qs_brightness_in_qqs">首次下拉顯示亮度條</string>
+    <string name="qs_brightness_in_qqs_summary">在第一次下拉展開的兩列快捷磁貼上方顯示亮度調整條</string>
+    <string name="qs_auto_brightness">自動亮度按鈕</string>
+    <string name="qs_auto_brightness_summary">在亮度調整條右側新增自動亮度切換按鈕</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">解除截圖限制</string>

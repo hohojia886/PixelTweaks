@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Tvinga stänga av Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Stäng av Wi-Fi helt vid växling</string>
+    <string name="qs_brightness_in_qqs">Ljusstyrkereglage vid första neddragningen</string>
+    <string name="qs_brightness_in_qqs_summary">Visa ljusstyrkereglaget ovanför de två första raderna med snabbpaneler</string>
+    <string name="qs_auto_brightness">Knapp för automatisk ljusstyrka</string>
+    <string name="qs_auto_brightness_summary">Lägg till en växlare för anpassad ljusstyrka bredvid reglaget</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Obegränsade skärmdumpar</string>

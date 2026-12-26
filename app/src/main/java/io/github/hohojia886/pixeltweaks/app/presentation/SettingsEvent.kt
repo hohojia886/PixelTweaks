@@ -35,6 +35,8 @@ sealed interface SettingsEvent {
     data class ToggleDtStatusbar(val enabled: Boolean) : SettingsEvent
 
     data class ToggleQsWifiFix(val enabled: Boolean) : SettingsEvent
+    data class ToggleQqsBrightnessSlider(val enabled: Boolean) : SettingsEvent
+    data class ToggleQsAutoBrightness(val enabled: Boolean) : SettingsEvent
 
     data class ToggleMasterLog(val enabled: Boolean) : SettingsEvent
     data class ToggleLogSecurity(val enabled: Boolean) : SettingsEvent

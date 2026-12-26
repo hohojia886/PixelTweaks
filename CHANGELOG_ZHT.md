@@ -1,3 +1,19 @@
+### v1.4.6
+- ☀️ **首次下拉顯示亮度條（QQS Brightness Slider）**：
+  - 在第一次下拉通知欄時，於兩列快捷磁貼上方直接顯示 Android 17 原生 `BrightnessSliderContainer` 亮度調整條，完整覆蓋 `QSFragmentCompose`（`QuickQuickSettingsLayout` + `QuickSettingsLayout`）與 `SceneContainer`（`ShadeSceneKt#MediaAndQqsLayout*` + `ToSingleShadeTransitionKt#toSingleShadeTransition`）雙軌 Compose 管線。
+  - 與展開後的四列 QS 共用同一元素鍵值（`ElementKey`）實現滑順過渡，支援 `DrawPunchHoleElement` 遮罩、`qs_brightness_margin_top` 間距與 `shade_panel_fallback` 色彩，並於橫向／Split Shade／Tablet 模式下自動退讓（不出現重複亮度條）。
+  - 接入 `ComposeRecompositionBridge` 實現即時切換（自動清除 slot 弱參考快取），並嚴格遵循不可變參數 `hookModifyArgsGuarded` 與單次 `AtomicBoolean` 註冊防護。
+- 🔆 **亮度條右側「自動亮度」快捷鈕（Auto-Brightness Toggle）**：
+  - 新增原生 Material 3 變形動畫按鈕 `AutoBrightnessToggleView`（方圓↔膠囊 `200ms` 過渡、動態對齊 SystemUI `materialColor*` 主題色，並採程式繪製 24x24 太陽＋`A`/`M` 向量圖示，零模組 APK 資源依賴），固定於一次下拉與展開 QS 亮度條右側。
+  - 點擊即時切換 `Settings.System.SCREEN_BRIGHTNESS_MODE`（含震動回饋與 `ContentObserver` 同步），長按開啟顯示設定並收合通知欄。
+  - 自動隱藏於拖曳鏡像預覽（`DrawInContainer*` / `DrawInOverlay*` / `ContainerElement`），於 Compose 強制重組影格（`changed and 1`）跳過額外節點發射以維持 slot table 穩定，關閉開關時乾淨還原 `Modifier` 內距，並在 ROM 已內建 `drawAutoBrightnessButton` 時自動退讓。
+- 🛡️ **熔斷隔離、多國語系與單元測試**：
+  - 將 `QsBrightnessHook` 拆分為三組獨立 `FeatureHealthGuard` 熔斷句柄（`QsBrightness-Fragment`、`QsBrightness-Scene`、`QsBrightness-AutoButton`）。
+  - 補齊全部 19 語系 `strings.xml` 翻譯（兩項開關預設皆關閉），並新增 `QsBrightnessHookTest` 涵蓋即時重組、單次防護、QQS 置頂順序、防重複包裝、內距還原、重組位元偵測、三路熔斷隔離與 `AutoBrightnessToggleView` 生命週期測試。
+- 🙏 **致謝與參考**：
+  - Compose QQS 亮度條 slot 重排與 `SceneContainer` `BrightnessSliderContainer` 重放思路參考自 [Iconify](https://github.com/Mahmud0808/Iconify)（DrDisagree）與 [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next)。
+  - 自動亮度切換按鈕設計、太陽＋`A`/`M` 向量圖形與鏡像隱藏／Compose restart-bit 處理思路參考自 [LineageOS](https://github.com/LineageOS)、[PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next) 與 [PixelInjector](https://github.com/hxreborn/PixelInjector)。
+
 ### v1.4.5
 - 🛡️ **「隱藏 VPN 圖示」架構清理與高頻切換穩定性強化**：
   - 移除 `HideVpnIconHook` 過時的 CP2A `Settings.Secure`（`icon_blacklist`）主執行緒讀寫邏輯，全面聚焦 Android 17 `CP3A`/`CP4A` 原生 Compose 狀態列管線並減少無謂的系統設定寫入與 Binder 抖動。

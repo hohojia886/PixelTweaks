@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Force Wi-Fi Off</string>
     <string name="qs_wifi_fix_summary">Toggle Wi-Fi completely off</string>
+    <string name="qs_brightness_in_qqs">Brightness Slider in First Pull-Down</string>
+    <string name="qs_brightness_in_qqs_summary">Show the brightness slider above the first two rows of Quick Tiles</string>
+    <string name="qs_auto_brightness">Auto-Brightness Button</string>
+    <string name="qs_auto_brightness_summary">Add an adaptive brightness toggle beside the brightness slider</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Unrestricted Screenshots</string>

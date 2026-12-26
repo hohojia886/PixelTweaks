@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi ज़बरदस्ती बंद करें</string>
     <string name="qs_wifi_fix_summary">स्विच करने पर Wi-Fi पूरी तरह से बंद करें</string>
+    <string name="qs_brightness_in_qqs">पहली बार नीचे खींचने पर ब्राइटनेस स्लाइडर</string>
+    <string name="qs_brightness_in_qqs_summary">क्विक टाइल्स की पहली दो पंक्तियों के ऊपर ब्राइटनेस स्लाइडर दिखाएं</string>
+    <string name="qs_auto_brightness">ऑटो-ब्राइटनेस बटन</string>
+    <string name="qs_auto_brightness_summary">ब्राइटनेस स्लाइडर के पास अडैप्टिव ब्राइटनेस टॉगल जोड़ें</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">अप्रतिबंधित स्क्रीनशॉट</string>

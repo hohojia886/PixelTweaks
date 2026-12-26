@@ -47,6 +47,8 @@ class SettingsViewModelTest {
         assertTrue(state.unrestrictedScreenshots)
         assertFalse(state.allowDowngrade)
         assertFalse(state.bypassSignature)
+        assertFalse(state.qqsBrightnessSlider)
+        assertFalse(state.qsAutoBrightness)
     }
 
     @Test
@@ -58,6 +60,16 @@ class SettingsViewModelTest {
 
         viewModel.onEvent(SettingsEvent.ToggleTabletMode(true))
         assertTrue(viewModel.uiState.value.tabletMode)
+
+        viewModel.onEvent(SettingsEvent.ToggleQqsBrightnessSlider(true))
+        assertTrue(viewModel.uiState.value.qqsBrightnessSlider)
+        viewModel.onEvent(SettingsEvent.ToggleQqsBrightnessSlider(false))
+        assertFalse(viewModel.uiState.value.qqsBrightnessSlider)
+
+        viewModel.onEvent(SettingsEvent.ToggleQsAutoBrightness(true))
+        assertTrue(viewModel.uiState.value.qsAutoBrightness)
+        viewModel.onEvent(SettingsEvent.ToggleQsAutoBrightness(false))
+        assertFalse(viewModel.uiState.value.qsAutoBrightness)
     }
 
     @Test

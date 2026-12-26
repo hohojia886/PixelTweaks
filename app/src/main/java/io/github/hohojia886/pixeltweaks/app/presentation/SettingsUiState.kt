@@ -56,6 +56,8 @@ data class SettingsUiState(
     val trafficFontSize: Float = 8f,
     val trafficThreshold: Int = 1,
     val qsWifiFix: Boolean = true,
+    val qqsBrightnessSlider: Boolean = false,
+    val qsAutoBrightness: Boolean = false,
 
     /** Double-tap gesture configuration state properties. */
     val dtLauncher: Boolean = true,

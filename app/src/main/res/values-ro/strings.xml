@@ -56,6 +56,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Oprește Wi-Fi forțat</string>
     <string name="qs_wifi_fix_summary">Oprește complet Wi-Fi la comutare</string>
+    <string name="qs_brightness_in_qqs">Glisor de luminozitate la prima tragere</string>
+    <string name="qs_brightness_in_qqs_summary">Afișează glisorul de luminozitate deasupra primelor două rânduri de dale rapide</string>
+    <string name="qs_auto_brightness">Buton luminozitate automată</string>
+    <string name="qs_auto_brightness_summary">Adaugă un comutator de luminozitate adaptivă lângă glisor</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturi de ecran fără restricții</string>

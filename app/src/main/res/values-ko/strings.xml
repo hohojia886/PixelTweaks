@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wi-Fi 강제 끄기</string>
     <string name="qs_wifi_fix_summary">전환 시 Wi-Fi 완전 차단</string>
+    <string name="qs_brightness_in_qqs">첫 번째 풀다운에 밝기 슬라이더 표시</string>
+    <string name="qs_brightness_in_qqs_summary">빠른 설정 타일 첫 두 줄 위에 밝기 슬라이더를 표시합니다</string>
+    <string name="qs_auto_brightness">자동 밝기 버튼</string>
+    <string name="qs_auto_brightness_summary">밝기 슬라이더 옆에 자동 밝기 전환 버튼을 추가합니다</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">스크린샷 제한 해제</string>

@@ -37,7 +37,7 @@ This document defines the official logging rules and standards for the PixelTwea
 | `Battery` | Status Bar Text Battery & Root Sysfs Battery Info | `logInterface` |
 | `EnergyRing` | Camera Cutout Battery Energy Ring Overlay | `logInterface` |
 | `DT2S` | Double Tap To Sleep Gestures | `logGestures` |
-| `QuickSettings` | Quick Settings Force Wi-Fi Off | `logQuickSettings` |
+| `QuickSettings` | Quick Settings Force Wi-Fi Off, QQS Brightness Slider & Auto-Brightness Button | `logQuickSettings` |
 | `Hook` | Module Entry (`XposedEntry`) & Feature Dispatching (Errors Always On) | Core (`isMasterEnabled`) |
 | `Runtime` | Application Context Acquisition & Lifecycle Anchors (Errors Always On) | Core (`isMasterEnabled`) |
 | `Settings` | `ModuleSettings` RemotePrefs & DE Reconciliation (Errors Always On) | Core (`isMasterEnabled`) |

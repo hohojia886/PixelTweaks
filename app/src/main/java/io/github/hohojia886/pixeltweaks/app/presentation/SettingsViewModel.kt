@@ -249,6 +249,18 @@ class SettingsViewModel(
                 repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_QS_WIFI_FIX, event.enabled)
             }
 
+            is SettingsEvent.ToggleQqsBrightnessSlider -> {
+                _uiState.update { it.copy(qqsBrightnessSlider = event.enabled) }
+                repository.savePreference(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER, event.enabled)
+                repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER, event.enabled)
+            }
+
+            is SettingsEvent.ToggleQsAutoBrightness -> {
+                _uiState.update { it.copy(qsAutoBrightness = event.enabled) }
+                repository.savePreference(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, event.enabled)
+                repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, event.enabled)
+            }
+
             is SettingsEvent.ToggleMasterLog -> {
                 _uiState.update { it.copy(masterLog = event.enabled) }
                 repository.savePreference(PreferenceKeys.ENABLE_MASTER_LOG, event.enabled)

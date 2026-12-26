@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Vynutit vypnutí Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Při přepnutí zcela vypnout Wi-Fi</string>
+    <string name="qs_brightness_in_qqs">Posuvník jasu při prvním stažení</string>
+    <string name="qs_brightness_in_qqs_summary">Zobrazit posuvník jasu nad prvními dvěma řádky rychlých dlaždic</string>
+    <string name="qs_auto_brightness">Tlačítko automatického jasu</string>
+    <string name="qs_auto_brightness_summary">Přidat přepínač adaptivního jasu vedle posuvníku jasu</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Neomezené snímky obrazovky</string>

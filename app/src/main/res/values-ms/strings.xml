@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Paksa Matikan Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Matikan Wi-Fi sepenuhnya semasa menukar</string>
+    <string name="qs_brightness_in_qqs">Peluncur Kecerahan pada Tarikan Pertama</string>
+    <string name="qs_brightness_in_qqs_summary">Tunjukkan peluncur kecerahan di atas dua baris pertama jubin pantas</string>
+    <string name="qs_auto_brightness">Butang Kecerahan Automatik</string>
+    <string name="qs_auto_brightness_summary">Tambah togol kecerahan adaptif di sebelah peluncur kecerahan</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Tangkapan Skrin Tanpa Sekatan</string>

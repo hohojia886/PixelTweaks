@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**版本：** v1.4.5  
+**版本：** v1.4.6  
 **目標：** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 專為 Google Pixel 裝置量身打造的高效能專業 Xposed 模組。
@@ -30,7 +30,7 @@
   <em>(點擊任意圖片檢視原始大小)</em>
 </p>
 
-## ✨ 功能特點 (v1.4.5)
+## ✨ 功能特點 (v1.4.6)
 
 ### 📶 狀態列 (Status Bar)
 - **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩、受開關門檻保護的充電脈衝漸層與快取資源查找。
@@ -41,6 +41,8 @@
 ### 🧩 介面與快捷設定 (Interface & Quick Settings)
 - **清除全部按鈕**：在 Pixel Launcher 近期任務（Recents）畫面新增原生風格（或平板懸浮膠囊）的「清除全部」按鈕，支援多視窗 `WeakReference` 追蹤與資源快取。
 - **強制關閉 Wi-Fi**：繞過「暫停 Wi-Fi」機制，切換關閉時立即執行完全關閉（`setWifiEnabled(false)`）。
+- **首次下拉顯示亮度條（QQS）**：於第一次下拉通知欄時直接在兩列快捷磁貼上方顯示 Android 17 原生亮度條（覆蓋 `QSFragmentCompose` 與 `SceneContainer` 雙管線，與展開 QS 共用同一元素鍵值滑順過渡，並在 Split Shade／Tablet 模式下自動退讓）。
+- **自動亮度按鈕**：於亮度條右側新增 Material 3 變形動畫自動亮度切換鈕（點擊切換、長按開啟顯示設定、程式繪製向量圖示免模組資源依賴，並於拖曳鏡像預覽時自動隱藏）。
 - **Tablet 模式**：透過 `maximumWindowMetrics` 動態計算並切換全系統平板版型密度（`sw >= 600dp`）。
 
 ### 🎨 手勢與互動 (Gestures & Interactions)
@@ -64,11 +66,11 @@
 - **多國語系切換**：支援 Android 13+ 原生 Per-App Language 切換（含繁中、簡中、英、日、韓等 18 國語系）。
 - **系統版本號**：顯示目前系統 `Build.DISPLAY` 版本號。
 
-## 🏗️ 專案架構 (v1.4.5)
+## 🏗️ 專案架構 (v1.4.6)
 
 PixelTweaks 採用清楚的三層式模組化架構：
 - **`core/`**：單次防護 Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、執行期每功能熔斷保護器（[`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) 與支援不可變參數的 [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) 安全 Hook DSL）、四重冪等 Context 暨 DE 自動重試生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、SystemUI 統一事件匯流排（[`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + DE `deRev >= currentRevision` 版本對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、延遲格式化 [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt) 及共用 UI/系統工具（`core/ui/`）。
-- **`features/`**：各領域獨立 `FeatureHook` 實作（`battery/`、`statusbar/`、`launcher/`、`gestures/`、`quicksettings/`、`security/`），統一透過 `HookContext` 存取設定與生命週期。
+- **`features/`**：各領域獨立 `FeatureHook` 實作（`battery/`、`statusbar/`、`launcher/`、`gestures/`、`quicksettings/` 含 `QsBrightnessHook` 與 `AutoBrightnessToggleView`、`security/`），統一透過 `HookContext` 存取設定與生命週期。
 - **`app/`**：設定 App 與跨行程持久化核心（`PixelTweaksApp`、全行程單例 [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt)、單例 [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt)、Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt)、[`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt)、MVVM+UDF `presentation/` 與 Material 3 Compose `ui/`）。
 
 ### 🔄 LSPosed 與 Vector 框架：設定同步與生命週期差異說明
@@ -92,7 +94,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
 - **靜態作用域**：System Framework (`android`)、`com.android.systemui` 與 Pixel Launcher。
 
 ### 安裝步驟
-1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.5-debug.apk` / `pixel-tweaks-v1.4.5-release.apk`。
+1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.6-debug.apk` / `pixel-tweaks-v1.4.6-release.apk`。
 2. 安裝 APK 並在框架管理器中啟用 PixelTweaks。
 3. 開啟 **PixelTweaks** App 一次（尤其在 **LSPosed** 或切換框架後）以消除 Android `STOPPED` 狀態並完成 DE 與 `RemotePreferences` 設定同步。
 4. 重新啟動裝置。
@@ -128,6 +130,9 @@ PixelTweaks 採用清楚的三層式模組化架構：
 ## 📚 相關專案與致謝
 
 - **靈感來源**：部分早期構想啟發自 [PixelXpert](https://github.com/siavash79/PixelXpert)。
-- **架構構想啟發**：`FeatureHealthGuard` 單一功能故障隔離構想啟發自 [PixelInjector](https://github.com/hxreborn/PixelInjector) 的 `CrashGuard` 設計。
+- **架構與功能參考**：
+  - `FeatureHealthGuard` 單一功能故障隔離構想啟發自 `CrashGuard`，以及亮度條自動亮度鏡像跳過與 Compose restart-bit 處理參考自 `AutoBrightness`（[PixelInjector](https://github.com/hxreborn/PixelInjector)）。
+  - Compose 首次下拉（QQS）亮度條 slot 重排與 `SceneContainer` `BrightnessSliderContainer` 重放思路參考自 [Iconify](https://github.com/Mahmud0808/Iconify)（DrDisagree）與 [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next)。
+  - 自動亮度切換按鈕設計與太陽＋`A`/`M` 向量圖形參考自 [LineageOS](https://github.com/LineageOS) 與 [PixelXpert-Next](https://github.com/anirudhgupta109/PixelXpert-Next)。
 - **相關專案**：[DialerTweaks](https://github.com/hohojia886/DialerTweaks)
 - **感謝**：[Android Team](https://github.com/android)、[@topjohnwu](https://github.com/topjohnwu)、[@rovo89](https://github.com/rovo89)、[LSPosed Team](https://github.com/LSPosed)、[Vector Team](https://github.com/JingMatrix/Vector)。

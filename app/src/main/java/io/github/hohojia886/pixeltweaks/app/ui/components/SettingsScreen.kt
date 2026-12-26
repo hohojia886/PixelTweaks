@@ -96,6 +96,20 @@ fun SettingsScreen(
                     onCheckedChange = { onEvent(SettingsEvent.ToggleQsWifiFix(it)) },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SwitchSettingItem(
+                    title = stringResource(R.string.qs_brightness_in_qqs),
+                    summary = stringResource(R.string.qs_brightness_in_qqs_summary),
+                    checked = uiState.qqsBrightnessSlider,
+                    onCheckedChange = { onEvent(SettingsEvent.ToggleQqsBrightnessSlider(it)) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SwitchSettingItem(
+                    title = stringResource(R.string.qs_auto_brightness),
+                    summary = stringResource(R.string.qs_auto_brightness_summary),
+                    checked = uiState.qsAutoBrightness,
+                    onCheckedChange = { onEvent(SettingsEvent.ToggleQsAutoBrightness(it)) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 val targetDpi = remember(context) {
                     val minPx = DensityUtils.getRealMinPx(context)
                     DensityUtils.calculateTabletDpi(minPx)

@@ -58,6 +58,10 @@
     <!-- QuickSettings -->
     <string name="qs_wifi_fix">Wymuś wyłączenie Wi-Fi</string>
     <string name="qs_wifi_fix_summary">Całkowicie wyłącz Wi-Fi podczas przełączania</string>
+    <string name="qs_brightness_in_qqs">Suwak jasności przy pierwszym rozwinięciu</string>
+    <string name="qs_brightness_in_qqs_summary">Pokaż suwak jasności nad pierwszymi dwoma wierszami szybkich kafelków</string>
+    <string name="qs_auto_brightness">Przycisk automatycznej jasności</string>
+    <string name="qs_auto_brightness_summary">Dodaj przełącznik jasności adaptacyjnej obok suwaka jasności</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Zrzuty ekranu bez ograniczeń</string>
