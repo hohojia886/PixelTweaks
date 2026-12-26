@@ -62,6 +62,10 @@
     <string name="qs_brightness_in_qqs_summary">Mostrar el control deslizante de brillo sobre las dos primeras filas de ajustes rápidos</string>
     <string name="qs_auto_brightness">Botón de brillo automático</string>
     <string name="qs_auto_brightness_summary">Añadir un botón de brillo adaptable junto al control de brillo</string>
+    <string name="pin_ongoing_notifications">Fijar notificaciones en curso</string>
+    <string name="pin_ongoing_notifications_summary">Evitar que las notificaciones en curso se descarten accidentalmente al deslizar</string>
+    <string name="lockscreen_charging_details">Detalles de carga en pantalla de bloqueo</string>
+    <string name="lockscreen_charging_details_summary">Mostrar potencia, voltaje, corriente (A) y temperatura en tiempo real en la pantalla de bloqueo</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturas sin restricción</string>

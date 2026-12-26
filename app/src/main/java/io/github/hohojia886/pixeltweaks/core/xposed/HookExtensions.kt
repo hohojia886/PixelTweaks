@@ -197,6 +197,39 @@ inline fun XposedModule.hookModifyArgsGuarded(
 }
 
 /**
+ * Installs a guarded post-proceed return-value transformer backed by [health].
+ *
+ * Executes `chain.proceed()` strictly outside any module catch block, then invokes [block]
+ * with `(chain, result)`. If [block] throws (other than [VirtualMachineError]), the failure
+ * is recorded against [health] and the original [result] is returned untouched.
+ *
+ * @param method Target [Executable] to hook.
+ * @param health Circuit breaker handle owning this callback.
+ * @param block Post-proceed transformer receiving `(chain, originalResult)` and returning the final value.
+ * @return Handle representing the registered hook.
+ */
+inline fun XposedModule.hookAfterTransformGuarded(
+    method: Executable,
+    health: FeatureCircuitHandle,
+    crossinline block: (chain: XposedInterface.Chain, result: Any?) -> Any?,
+): XposedInterface.HookHandle {
+    return this.hook(method).intercept { chain ->
+        val res = chain.proceed()
+        if (health.isTripped) return@intercept res
+        try {
+            val transformed = block(chain, res)
+            health.recordSuccess()
+            transformed
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (t: Throwable) {
+            health.recordFailure(t, method.name)
+            res
+        }
+    }
+}
+
+/**
  * Attempts to deoptimize a caller [executable] so AOT-compiled methods cannot inline hooked callees.
  * Wraps framework `deoptimize` calls cleanly and logs failures instead of throwing.
  *

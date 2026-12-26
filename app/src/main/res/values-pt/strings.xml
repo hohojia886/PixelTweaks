@@ -62,6 +62,10 @@
     <string name="qs_brightness_in_qqs_summary">Mostrar a barra de brilho acima das duas primeiras linhas de blocos rápidos</string>
     <string name="qs_auto_brightness">Botão de brilho automático</string>
     <string name="qs_auto_brightness_summary">Adicionar um botão de brilho adaptável ao lado da barra de brilho</string>
+    <string name="pin_ongoing_notifications">Fixar notificações em andamento</string>
+    <string name="pin_ongoing_notifications_summary">Impedir que notificações contínuas sejam dispensadas acidentalmente ao deslizar</string>
+    <string name="lockscreen_charging_details">Detalhes de carregamento na tela de bloqueio</string>
+    <string name="lockscreen_charging_details_summary">Mostrar potência, tensão, corrente (A) e temperatura em tempo real na tela de bloqueio</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturas de tela sem restrição</string>

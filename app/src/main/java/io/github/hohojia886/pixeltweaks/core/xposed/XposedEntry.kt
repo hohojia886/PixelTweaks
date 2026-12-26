@@ -6,8 +6,10 @@ import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.features.battery.BatteryPercentHook
 import io.github.hohojia886.pixeltweaks.features.battery.EnergyRingHook
+import io.github.hohojia886.pixeltweaks.features.battery.LockscreenChargingHook
 import io.github.hohojia886.pixeltweaks.features.gestures.DoubleTapToSleepHook
 import io.github.hohojia886.pixeltweaks.features.launcher.ClearAllButtonHook
+import io.github.hohojia886.pixeltweaks.features.quicksettings.OngoingNotificationPinHook
 import io.github.hohojia886.pixeltweaks.features.quicksettings.QsBrightnessHook
 import io.github.hohojia886.pixeltweaks.features.quicksettings.QuickSettingsHook
 import io.github.hohojia886.pixeltweaks.features.security.EasyUnlockHook
@@ -45,6 +47,8 @@ class XposedEntry : XposedModule() {
         EasyUnlockHook,
         QuickSettingsHook,
         QsBrightnessHook,
+        OngoingNotificationPinHook,
+        LockscreenChargingHook,
         NetworkTrafficHook,
         EnergyRingHook,
         BatteryPercentHook,

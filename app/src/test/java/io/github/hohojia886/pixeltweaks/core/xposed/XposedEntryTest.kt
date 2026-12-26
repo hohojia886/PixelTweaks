@@ -9,8 +9,10 @@ import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
 import io.github.hohojia886.pixeltweaks.core.ui.StatusBarTintManager
 import io.github.hohojia886.pixeltweaks.features.battery.BatteryPercentHook
 import io.github.hohojia886.pixeltweaks.features.battery.EnergyRingHook
+import io.github.hohojia886.pixeltweaks.features.battery.LockscreenChargingHook
 import io.github.hohojia886.pixeltweaks.features.gestures.DoubleTapToSleepHook
 import io.github.hohojia886.pixeltweaks.features.launcher.ClearAllButtonHook
+import io.github.hohojia886.pixeltweaks.features.quicksettings.OngoingNotificationPinHook
 import io.github.hohojia886.pixeltweaks.features.quicksettings.QsBrightnessHook
 import io.github.hohojia886.pixeltweaks.features.quicksettings.QuickSettingsHook
 import io.github.hohojia886.pixeltweaks.features.security.EasyUnlockHook
@@ -63,6 +65,8 @@ class XposedEntryTest {
         EasyUnlockHook.resetForTest()
         QuickSettingsHook.resetForTest()
         QsBrightnessHook.resetForTest()
+        OngoingNotificationPinHook.resetForTest()
+        LockscreenChargingHook.resetForTest()
         NetworkTrafficHook.resetForTest()
         EnergyRingHook.resetForTest()
         BatteryPercentHook.resetForTest()

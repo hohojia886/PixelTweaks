@@ -62,6 +62,10 @@
     <string name="qs_brightness_in_qqs_summary">Zobrazit posuvník jasu nad prvními dvěma řádky rychlých dlaždic</string>
     <string name="qs_auto_brightness">Tlačítko automatického jasu</string>
     <string name="qs_auto_brightness_summary">Přidat přepínač adaptivního jasu vedle posuvníku jasu</string>
+    <string name="pin_ongoing_notifications">Připnout trvalá oznámení</string>
+    <string name="pin_ongoing_notifications_summary">Zabránit nechtěnému smazání probíhajících oznámení přejetím</string>
+    <string name="lockscreen_charging_details">Podrobnosti nabíjení na zamykací obrazovce</string>
+    <string name="lockscreen_charging_details_summary">Zobrazit aktuální výkon, napětí, proud (A) a teplotu na zamykací obrazovce</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Neomezené snímky obrazovky</string>

@@ -49,6 +49,8 @@ class SettingsViewModelTest {
         assertFalse(state.bypassSignature)
         assertFalse(state.qqsBrightnessSlider)
         assertFalse(state.qsAutoBrightness)
+        assertFalse(state.pinOngoingNotifications)
+        assertFalse(state.lockscreenChargingDetails)
     }
 
     @Test
@@ -70,6 +72,16 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.qsAutoBrightness)
         viewModel.onEvent(SettingsEvent.ToggleQsAutoBrightness(false))
         assertFalse(viewModel.uiState.value.qsAutoBrightness)
+
+        viewModel.onEvent(SettingsEvent.TogglePinOngoingNotifications(true))
+        assertTrue(viewModel.uiState.value.pinOngoingNotifications)
+        viewModel.onEvent(SettingsEvent.TogglePinOngoingNotifications(false))
+        assertFalse(viewModel.uiState.value.pinOngoingNotifications)
+
+        viewModel.onEvent(SettingsEvent.ToggleLockscreenChargingDetails(true))
+        assertTrue(viewModel.uiState.value.lockscreenChargingDetails)
+        viewModel.onEvent(SettingsEvent.ToggleLockscreenChargingDetails(false))
+        assertFalse(viewModel.uiState.value.lockscreenChargingDetails)
     }
 
     @Test

@@ -261,6 +261,18 @@ class SettingsViewModel(
                 repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, event.enabled)
             }
 
+            is SettingsEvent.TogglePinOngoingNotifications -> {
+                _uiState.update { it.copy(pinOngoingNotifications = event.enabled) }
+                repository.savePreference(PreferenceKeys.ENABLE_PIN_ONGOING_NOTIFICATIONS, event.enabled)
+                repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_PIN_ONGOING_NOTIFICATIONS, event.enabled)
+            }
+
+            is SettingsEvent.ToggleLockscreenChargingDetails -> {
+                _uiState.update { it.copy(lockscreenChargingDetails = event.enabled) }
+                repository.savePreference(PreferenceKeys.ENABLE_LOCKSCREEN_CHARGING_DETAILS, event.enabled)
+                repository.dispatchUpdateBroadcast(PreferenceKeys.ENABLE_LOCKSCREEN_CHARGING_DETAILS, event.enabled)
+            }
+
             is SettingsEvent.ToggleMasterLog -> {
                 _uiState.update { it.copy(masterLog = event.enabled) }
                 repository.savePreference(PreferenceKeys.ENABLE_MASTER_LOG, event.enabled)

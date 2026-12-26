@@ -1,3 +1,15 @@
+### v1.4.7
+- 📌 **禁止誤滑常駐通知（Pin Ongoing Notifications）**：
+  - 新增 `OngoingNotificationPinHook`，透過全新受保護回傳值轉換 DSL（`hookAfterTransformGuarded`，確保 `chain.proceed()` 位於模組例外邊界之外）掛鉤 SystemUI 的 `StatusBarNotification#isNonDismissable()`。
+  - 在開啟時將進行中的常駐通知標記為不可滑動清除，完整保留系統原生非可清除旗標（預設關閉、納入 `FeatureHealthGuard` 熔斷隔離與單次 `AtomicBoolean` 防護）。
+- ⚡ **鎖屏即時充電詳情（Lockscreen Charging Details）**：
+  - 新增 `LockscreenChargingHook`，免 Root、零背景輪詢，直接於鎖屏底部原生充電提示文字下方換行顯示即時功率、電壓、電流（單位 `A`）與電池溫度（`W • V • A • °C`）。
+  - 優先掛鉤 `KeyguardIndicationControllerGoogle#computePowerIndication()`（備援支援 AOSP `KeyguardIndicationController` 與 `KeyguardIndicationRotateTextViewController#updateIndication`），安全處理 Pixel 電流正負極與 `Int.MIN_VALUE` 溢位、防止重複換行附加，啟用時自動放寬 `TextView.maxLines` 並於關閉時還原原始上限與即時觸發文字刷新。
+- 🌐 **多國語系、單元測試與介面預覽更新**：
+  - 於 **介面與快捷設定** 卡片新增兩項開關並補齊全部 19 語系 `strings.xml` 翻譯（預設皆關閉），擴充 `HookExtensionsTest`、`OngoingNotificationPinHookTest`、`LockscreenChargingHookTest`、`SettingsViewModelTest` 與 `XposedEntryTest` 單元測試，並重新產出 `v1.4.7` Debug 版 App 介面預覽截圖（`art/screenshot*.png`）。
+- 🙏 **致謝與參考**：
+  - 禁止誤滑常駐通知（`OngoingNoDismiss`）與鎖屏即時充電詳情（`ChargingDetails`）Hook 構想與實作參考自 [PixelInjector](https://github.com/hxreborn/PixelInjector)。
+
 ### v1.4.6
 - ☀️ **首次下拉顯示亮度條（QQS Brightness Slider）**：
   - 在第一次下拉通知欄時，於兩列快捷磁貼上方直接顯示 Android 17 原生 `BrightnessSliderContainer` 亮度調整條，完整覆蓋 `QSFragmentCompose`（`QuickQuickSettingsLayout` + `QuickSettingsLayout`）與 `SceneContainer`（`ShadeSceneKt#MediaAndQqsLayout*` + `ToSingleShadeTransitionKt#toSingleShadeTransition`）雙軌 Compose 管線。

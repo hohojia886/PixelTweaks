@@ -58,6 +58,8 @@ data class SettingsUiState(
     val qsWifiFix: Boolean = true,
     val qqsBrightnessSlider: Boolean = false,
     val qsAutoBrightness: Boolean = false,
+    val pinOngoingNotifications: Boolean = false,
+    val lockscreenChargingDetails: Boolean = false,
 
     /** Double-tap gesture configuration state properties. */
     val dtLauncher: Boolean = true,

@@ -62,6 +62,10 @@
     <string name="qs_brightness_in_qqs_summary">Tunjukkan peluncur kecerahan di atas dua baris pertama jubin pantas</string>
     <string name="qs_auto_brightness">Butang Kecerahan Automatik</string>
     <string name="qs_auto_brightness_summary">Tambah togol kecerahan adaptif di sebelah peluncur kecerahan</string>
+    <string name="pin_ongoing_notifications">Semat Pemberitahuan Berterusan</string>
+    <string name="pin_ongoing_notifications_summary">Elakkan pemberitahuan berterusan daripada disapu keluar secara tidak sengaja</string>
+    <string name="lockscreen_charging_details">Butiran Pengecasan Skrin Kunci</string>
+    <string name="lockscreen_charging_details_summary">Papar watt, voltan, arus (A) dan suhu masa nyata pada skrin kunci</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Tangkapan Skrin Tanpa Sekatan</string>

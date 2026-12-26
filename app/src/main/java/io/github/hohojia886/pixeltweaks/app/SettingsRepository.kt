@@ -186,6 +186,8 @@ class SettingsRepository internal constructor(
             qsWifiFix = dePrefs.getBoolean(PreferenceKeys.ENABLE_QS_WIFI_FIX, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QS_WIFI_FIX)),
             qqsBrightnessSlider = dePrefs.getBoolean(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER)),
             qsAutoBrightness = dePrefs.getBoolean(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS)),
+            pinOngoingNotifications = dePrefs.getBoolean(PreferenceKeys.ENABLE_PIN_ONGOING_NOTIFICATIONS, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_PIN_ONGOING_NOTIFICATIONS)),
+            lockscreenChargingDetails = dePrefs.getBoolean(PreferenceKeys.ENABLE_LOCKSCREEN_CHARGING_DETAILS, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_LOCKSCREEN_CHARGING_DETAILS)),
             masterLog = dePrefs.getBoolean(PreferenceKeys.ENABLE_MASTER_LOG, PreferenceDefaults.defaultBoolean(PreferenceKeys.ENABLE_MASTER_LOG)),
             logSecurity = dePrefs.getBoolean(PreferenceKeys.LOG_SECURITY, PreferenceDefaults.defaultBoolean(PreferenceKeys.LOG_SECURITY)),
             logInterface = dePrefs.getBoolean(PreferenceKeys.LOG_INTERFACE, PreferenceDefaults.defaultBoolean(PreferenceKeys.LOG_INTERFACE)),

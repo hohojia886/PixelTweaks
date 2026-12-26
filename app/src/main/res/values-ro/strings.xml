@@ -60,6 +60,10 @@
     <string name="qs_brightness_in_qqs_summary">Afișează glisorul de luminozitate deasupra primelor două rânduri de dale rapide</string>
     <string name="qs_auto_brightness">Buton luminozitate automată</string>
     <string name="qs_auto_brightness_summary">Adaugă un comutator de luminozitate adaptivă lângă glisor</string>
+    <string name="pin_ongoing_notifications">Fixează notificările în curs</string>
+    <string name="pin_ongoing_notifications_summary">Previne eliminarea accidentală prin glisare a notificărilor permanente</string>
+    <string name="lockscreen_charging_details">Detalii încărcare pe ecranul de blocare</string>
+    <string name="lockscreen_charging_details_summary">Afișează puterea, tensiunea, curentul (A) și temperatura în timp real pe ecranul de blocare</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">Capturi de ecran fără restricții</string>

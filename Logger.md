@@ -31,10 +31,10 @@ This document defines the official logging rules and standards for the PixelTwea
 | `EasyUnlock` | Auto PIN Confirm & PIN Length Learning | `logSecurity` |
 | `Screenshot` | System-wide `FLAG_SECURE` Bypass | `logSecurity` |
 | `HideVpn` | Status Bar VPN Icon Hiding | `logSecurity` |
-| `Interface` | Shared Status Bar Tint Manager (`StatusBarTintManager`) | `logInterface` |
+| `Interface` | Shared Status Bar Tint Manager (`StatusBarTintManager`) & Ongoing Notification Pinning | `logInterface` |
 | `ClearAll` | Recents Overview "Clear All" Button | `logInterface` |
 | `Traffic` | Network Traffic Speed Indicator | `logInterface` |
-| `Battery` | Status Bar Text Battery & Root Sysfs Battery Info | `logInterface` |
+| `Battery` | Status Bar Text Battery, Lockscreen Charging Details & Root Sysfs Battery Info | `logInterface` |
 | `EnergyRing` | Camera Cutout Battery Energy Ring Overlay | `logInterface` |
 | `DT2S` | Double Tap To Sleep Gestures | `logGestures` |
 | `QuickSettings` | Quick Settings Force Wi-Fi Off, QQS Brightness Slider & Auto-Brightness Button | `logQuickSettings` |

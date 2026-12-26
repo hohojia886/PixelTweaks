@@ -1,3 +1,15 @@
+### v1.4.7
+- 📌 **Pin Ongoing Notifications**:
+  - Added `OngoingNotificationPinHook` targeting `StatusBarNotification#isNonDismissable()` inside SystemUI via a new guarded return-value transformer (`hookAfterTransformGuarded` keeping `chain.proceed()` strictly outside module exception boundaries).
+  - Prevents ongoing notifications from being accidentally swiped away while preserving native non-dismissable flags untouched (default off, isolated under `FeatureHealthGuard`, single-shot `AtomicBoolean` guard).
+- ⚡ **Lockscreen Charging Details**:
+  - Added `LockscreenChargingHook` appending live wattage, voltage, current (in Amps), and temperature (`W • V • A • °C`) directly beneath the native bottom lockscreen charging indication text without requiring Root or background polling.
+  - Primarily hooks `KeyguardIndicationControllerGoogle#computePowerIndication()` (falling back to AOSP `KeyguardIndicationController`, then `KeyguardIndicationRotateTextViewController#updateIndication` for `INDICATION_TYPE_BATTERY`), widens microamps to `Long` before `abs(...)` to handle Pixel current polarity and `Int.MIN_VALUE` safely, prevents duplicate appends, relaxes `TextView.maxLines` while enabled, restores stock limits when disabled, and requests a live indication refresh on toggle changes.
+- 🌐 **Localization, Tests & Previews**:
+  - Added toggle entries under **Interface & Quick Settings**, updated all 19 `strings.xml` locales (both toggles default off), added unit tests in `HookExtensionsTest`, `OngoingNotificationPinHookTest`, `LockscreenChargingHookTest`, `SettingsViewModelTest`, and `XposedEntryTest`, and refreshed the Debug UI preview screenshots (`art/screenshot*.png`).
+- 🙏 **Credits & Acknowledgments**:
+  - Ongoing notification pinning (`OngoingNoDismiss`) and lockscreen charging telemetry indication (`ChargingDetails`) hook patterns inspired by [PixelInjector](https://github.com/hxreborn/PixelInjector).
+
 ### v1.4.6
 - ☀️ **Brightness Slider in First Pull-Down (QQS)**:
   - Displays the native Android 17 `BrightnessSliderContainer` directly above the two rows of Quick Tiles on the first status bar pull-down across both `QSFragmentCompose` (`QuickQuickSettingsLayout` + `QuickSettingsLayout`) and `SceneContainer` (`ShadeSceneKt#MediaAndQqsLayout*` + `ToSingleShadeTransitionKt#toSingleShadeTransition`) Compose pipelines.

@@ -110,6 +110,20 @@ fun SettingsScreen(
                     onCheckedChange = { onEvent(SettingsEvent.ToggleQsAutoBrightness(it)) },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SwitchSettingItem(
+                    title = stringResource(R.string.pin_ongoing_notifications),
+                    summary = stringResource(R.string.pin_ongoing_notifications_summary),
+                    checked = uiState.pinOngoingNotifications,
+                    onCheckedChange = { onEvent(SettingsEvent.TogglePinOngoingNotifications(it)) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SwitchSettingItem(
+                    title = stringResource(R.string.lockscreen_charging_details),
+                    summary = stringResource(R.string.lockscreen_charging_details_summary),
+                    checked = uiState.lockscreenChargingDetails,
+                    onCheckedChange = { onEvent(SettingsEvent.ToggleLockscreenChargingDetails(it)) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 val targetDpi = remember(context) {
                     val minPx = DensityUtils.getRealMinPx(context)
                     DensityUtils.calculateTabletDpi(minPx)

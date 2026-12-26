@@ -62,6 +62,10 @@
     <string name="qs_brightness_in_qqs_summary">在第一次下拉展開的兩列快捷磁貼上方顯示亮度調整條</string>
     <string name="qs_auto_brightness">自動亮度按鈕</string>
     <string name="qs_auto_brightness_summary">在亮度調整條右側新增自動亮度切換按鈕</string>
+    <string name="pin_ongoing_notifications">禁止誤滑常駐通知</string>
+    <string name="pin_ongoing_notifications_summary">防止進行中的常駐通知被意外滑動清除</string>
+    <string name="lockscreen_charging_details">鎖屏即時充電詳情</string>
+    <string name="lockscreen_charging_details_summary">在鎖屏充電提示下方顯示即時功率、電壓、電流 (A) 與電池溫度</string>
 
     <!-- Screenshot -->
     <string name="unrestricted_screenshots">解除截圖限制</string>
