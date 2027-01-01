@@ -34,7 +34,6 @@ import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessTarget
 import io.github.hohojia886.pixeltweaks.core.xposed.findField
-import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -229,10 +228,11 @@ object NetworkTrafficHook : FeatureHook {
         runCatching {
             val health = FeatureHealthGuard.handleFor(name)
             val clockClass = ctx.classLoader.loadClass("com.android.systemui.statusbar.policy.Clock")
-            val onAttachedMethod = findMethod(clockClass, "onAttachedToWindow")
+            val onAttachedMethod = resolveClockAttachedMethod(clockClass)
             if (onAttachedMethod != null) {
                 ctx.module.hookAfterGuarded(onAttachedMethod, health) { chain, _ ->
-                    val clock = chain.thisObject as View
+                    val clock = chain.thisObject as? View ?: return@hookAfterGuarded
+                    if (!clockClass.isInstance(clock)) return@hookAfterGuarded
                     ProcessRuntime.notifyContextAvailable(clock.context)
                     ensureEnvironmentMonitors(clock.context)
                     if (isStatusBarClock(clock)) {
@@ -255,6 +255,30 @@ object NetworkTrafficHook : FeatureHook {
                 Logger.e(TAG, "Error", "Hook setup failed", e)
             }
         }
+    }
+
+    /**
+     * Resolves a concrete zero-argument `onAttachedToWindow` method declared on `Clock` or its
+     * non-framework subclasses, stopping strictly before [TextView], [View], and [Any].
+     */
+    internal fun resolveClockAttachedMethod(clockClass: Class<*>): java.lang.reflect.Method? {
+        var current: Class<*>? = clockClass
+        while (current != null &&
+            current != TextView::class.java &&
+            current != View::class.java &&
+            current != Any::class.java
+        ) {
+            try {
+                val method = current.getDeclaredMethod("onAttachedToWindow")
+                if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
+                    return method.apply { isAccessible = true }
+                }
+            } catch (_: NoSuchMethodException) {
+                // Keep walking subclasses below TextView/View.
+            }
+            current = current.superclass
+        }
+        return null
     }
 
     /** Returns `true` only when the feature is enabled, display is interactive, unlocked, and online. */

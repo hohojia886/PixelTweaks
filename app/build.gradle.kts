@@ -141,8 +141,7 @@ dependencies {
     testImplementation("io.github.libxposed:api:102.0.0")
     implementation("io.github.libxposed:service:102.0.0")
 
-    // AndroidX & Material Design
-    implementation("com.google.android.material:material:1.14.0")
+    // AndroidX
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.core:core-ktx:1.19.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
@@ -150,13 +149,12 @@ dependencies {
     // Jetpack Compose & Material 3
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)
-    androidTestImplementation(composeBom)
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.13.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
@@ -168,9 +166,6 @@ dependencies {
     testImplementation("androidx.test:core:1.7.0")
     testImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
-
-    // Instrumentation tests
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
 
 // --- Automated backup task ---

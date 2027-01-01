@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -39,7 +37,7 @@ internal fun StatusBarSection(
 ) {
     val context = LocalContext.current
 
-    CategoryHeader(stringResource(R.string.category_status_bar), Icons.Outlined.Tune)
+    CategoryHeader(stringResource(R.string.category_status_bar), AppIcons.Tune)
     SettingsCard {
         SwitchSettingItem(
             title = stringResource(R.string.statusbar_battery_percent),

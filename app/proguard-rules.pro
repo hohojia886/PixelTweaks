@@ -5,17 +5,18 @@
 -keep class io.github.libxposed.** { *; }
 -dontwarn io.github.libxposed.**
 
-# Keep PixelTweaks core, features, app components, and BuildConfig
--keep class io.github.hohojia886.pixeltweaks.core.** { *; }
--keep class io.github.hohojia886.pixeltweaks.features.** { *; }
--keep class io.github.hohojia886.pixeltweaks.app.** { *; }
--keep class io.github.hohojia886.pixeltweaks.BuildConfig { *; }
+# Keep libxposed module entry point declared in META-INF/xposed/java_init.list
+-keep class io.github.hohojia886.pixeltweaks.core.xposed.XposedEntry {
+    public <init>();
+    public void onModuleLoaded(...);
+    public void onSystemServerStarting(...);
+    public void onPackageReady(...);
+}
 
 # Keep native methods
 -keepclasseswithmembernames class * {
     native <methods>;
 }
 
-# Material Design & AndroidX Compose
--dontwarn com.google.android.material.**
+# AndroidX Compose
 -dontwarn androidx.**

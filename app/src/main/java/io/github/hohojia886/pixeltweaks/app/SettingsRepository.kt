@@ -63,7 +63,7 @@ class SettingsRepository internal constructor(
                 val remotePrefs = activeService.getRemotePreferences(IpcContract.PREF_NAME)
                 val edit = remotePrefs.edit()
                 dePrefs.all.forEach { (k, v) ->
-                    if (k != DE_PROVISIONAL_SEED_KEY && k != LEGACY_QS_DATA_FIX_KEY) {
+                    if (!isInternalKey(k)) {
                         writeIntoEditor(edit, k, v)
                     }
                 }
@@ -89,7 +89,7 @@ class SettingsRepository internal constructor(
             reconcileCeStorageLocked()
         }
         if (shouldSync) {
-            syncAll()
+            syncAllAsync()
         }
     }
 
@@ -99,9 +99,7 @@ class SettingsRepository internal constructor(
 
         val isProvisionalDeSeed = dePrefs.getBoolean(DE_PROVISIONAL_SEED_KEY, false)
         val ceHasUserPrefs = ce.all.keys.any { k ->
-            k != LEGACY_QS_DATA_FIX_KEY &&
-                k != PreferenceKeys.PREFS_REVISION &&
-                k != DE_PROVISIONAL_SEED_KEY
+            !isInternalKey(k) && k != PreferenceKeys.PREFS_REVISION
         }
 
         if (!ceHasUserPrefs && !dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)) {
@@ -113,15 +111,9 @@ class SettingsRepository internal constructor(
         if (isProvisionalDeSeed && ceHasUserPrefs) {
             // Preserve pre-existing CE settings when DE was only provisionally seeded during Direct Boot.
             val effectiveRev = nextRevision()
-            val ceAll = ce.all.filterKeys { k ->
-                k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY
-            }
+            val ceAll = ce.all.filterKeys { k -> !isInternalKey(k) }
             val ceMissing = dePrefs.all.filter { (k, v) ->
-                v != null &&
-                    k != LEGACY_QS_DATA_FIX_KEY &&
-                    k != DE_PROVISIONAL_SEED_KEY &&
-                    k != PreferenceKeys.PREFS_REVISION &&
-                    !ce.contains(k)
+                v != null && !isInternalKey(k) && k != PreferenceKeys.PREFS_REVISION && !ce.contains(k)
             }
 
             dePrefs.edit(commit = true) {
@@ -142,9 +134,7 @@ class SettingsRepository internal constructor(
         if (isProvisionalDeSeed) {
             val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
             val effectiveRev = if (deRev > 0L) deRev else nextRevision()
-            val deSnapshot = dePrefs.all.filter { (k, v) ->
-                v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY
-            }
+            val deSnapshot = dePrefs.all.filter { (k, v) -> v != null && !isInternalKey(k) }
 
             dePrefs.edit(commit = true) {
                 remove(DE_PROVISIONAL_SEED_KEY)
@@ -163,20 +153,12 @@ class SettingsRepository internal constructor(
         val ceMissing = linkedMapOf<String, Any>()
 
         ce.all.forEach { (k, v) ->
-            if (v != null &&
-                k != LEGACY_QS_DATA_FIX_KEY &&
-                k != DE_PROVISIONAL_SEED_KEY &&
-                !dePrefs.contains(k)
-            ) {
+            if (v != null && !isInternalKey(k) && !dePrefs.contains(k)) {
                 deMissing[k] = v
             }
         }
         dePrefs.all.forEach { (k, v) ->
-            if (v != null &&
-                k != LEGACY_QS_DATA_FIX_KEY &&
-                k != DE_PROVISIONAL_SEED_KEY &&
-                !ce.contains(k)
-            ) {
+            if (v != null && !isInternalKey(k) && !ce.contains(k)) {
                 ceMissing[k] = v
             }
         }
@@ -198,7 +180,7 @@ class SettingsRepository internal constructor(
             dePrefs.edit(commit = true) {
                 if (ceNewerThanDe) {
                     ce.all.forEach { (k, v) ->
-                        if (v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY) {
+                        if (v != null && !isInternalKey(k)) {
                             writeIntoEditor(this, k, v)
                         }
                     }
@@ -219,7 +201,7 @@ class SettingsRepository internal constructor(
             ce.edit(commit = true) {
                 if (deNewerThanCe) {
                     dePrefs.all.forEach { (k, v) ->
-                        if (v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY) {
+                        if (v != null && !isInternalKey(k)) {
                             writeIntoEditor(this, k, v)
                         }
                     }
@@ -292,46 +274,65 @@ class SettingsRepository internal constructor(
     }
 
     /**
-     * Persists multiple preference entries atomically in a single commit per storage layer
-     * while advancing `_prefs_revision`. Writes cleanly to DE only when CE is locked.
+     * Persists multiple preference entries in a single edit per storage layer while advancing
+     * `_prefs_revision`. Uses non-blocking `apply()` and background `RemotePreferences` writes by
+     * default; pass [commitSync] = `true` from boot/background receivers needing synchronous fsync.
      *
      * @param entries Map of [PreferenceKeys] to primitive values.
+     * @param commitSync Whether to block on `commit()` and inline `RemotePreferences` IPC.
      */
-    fun savePreferences(entries: Map<String, Any>) {
+    fun savePreferences(entries: Map<String, Any>, commitSync: Boolean = false) {
         if (entries.isEmpty()) return
-        synchronized(writeLock) {
+        val remoteEntries = synchronized(writeLock) {
             val rev = nextRevision()
             val ce = getCePrefsOrNull()
 
             val deEdit = dePrefs.edit()
             entries.forEach { (k, v) -> writeIntoEditor(deEdit, k, v) }
             deEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
-            deEdit.commit()
+            if (commitSync) deEdit.commit() else deEdit.apply()
 
             if (ce != null) {
                 runCatching {
                     val ceEdit = ce.edit()
                     entries.forEach { (k, v) -> writeIntoEditor(ceEdit, k, v) }
                     ceEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
-                    ceEdit.commit()
+                    if (commitSync) ceEdit.commit() else ceEdit.apply()
                 }.onFailure { e ->
                     Logger.e(TAG, "Error", "Failed writing preferences to CE storage", e)
                 }
             }
 
-            runCatching {
-                val remotePrefs = XposedServiceHolder.currentService?.getRemotePreferences(IpcContract.PREF_NAME)
-                val remoteEdit = remotePrefs?.edit()
-                if (remoteEdit != null) {
-                    entries.forEach { (k, v) ->
-                        writeIntoEditor(remoteEdit, k, v)
-                    }
-                    remoteEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
-                    remoteEdit.commit()
-                }
-            }.onFailure { e ->
-                Logger.e(TAG, "Error", "Failed writing preferences to RemotePreferences", e)
+            if (commitSync) {
+                writeRemotePrefs(entries, rev)
+                null
+            } else if (XposedServiceHolder.currentService != null) {
+                entries to rev
+            } else {
+                null
             }
+        }
+        if (remoteEntries != null) {
+            val (snapshot, rev) = remoteEntries
+            syncExecutor.execute {
+                synchronized(writeLock) {
+                    writeRemotePrefs(snapshot, rev)
+                }
+            }
+        }
+    }
+
+    private fun writeRemotePrefs(entries: Map<String, Any>, rev: Long) {
+        runCatching {
+            val remotePrefs = XposedServiceHolder.currentService?.getRemotePreferences(IpcContract.PREF_NAME)
+            val remoteEdit = remotePrefs?.edit()
+            if (remoteEdit != null) {
+                entries.forEach { (k, v) -> writeIntoEditor(remoteEdit, k, v) }
+                remoteEdit.putLong(PreferenceKeys.PREFS_REVISION, rev)
+                remoteEdit.commit()
+            }
+        }.onFailure { e ->
+            Logger.e(TAG, "Error", "Failed writing preferences to RemotePreferences", e)
         }
     }
 
@@ -372,19 +373,35 @@ class SettingsRepository internal constructor(
     }
 
     /**
-     * Resets transient security bypass toggles (`ALLOW_DOWNGRADE`, `BYPASS_SIGNATURE`, timestamps,
-     * `IS_FIRST_UNLOCK_DONE`) on boot/unlock and triggers full cross-process synchronization.
+     * Resets transient security bypass toggles (`ALLOW_DOWNGRADE`, `BYPASS_SIGNATURE`, timestamps)
+     * once per boot sequence (when [bootCount] `>= 0`) and triggers full cross-process sync.
      */
-    fun resetTransientSecurityOnBoot() {
-        savePreferences(
-            mapOf(
-                PreferenceKeys.ALLOW_DOWNGRADE to false,
-                PreferenceKeys.BYPASS_SIGNATURE to false,
-                PreferenceKeys.DOWNGRADE_TIMESTAMP to 0L,
-                PreferenceKeys.SIGNATURE_TIMESTAMP to 0L,
-                PreferenceKeys.IS_FIRST_UNLOCK_DONE to false,
+    fun resetTransientSecurityOnBoot(bootCount: Int = -1) {
+        val shouldReset = synchronized(writeLock) {
+            if (bootCount >= 0 && dePrefs.getInt(LAST_RESET_BOOT_COUNT_KEY, -1) == bootCount) {
+                false
+            } else {
+                true
+            }
+        }
+        if (shouldReset) {
+            savePreferences(
+                mapOf(
+                    PreferenceKeys.ALLOW_DOWNGRADE to false,
+                    PreferenceKeys.BYPASS_SIGNATURE to false,
+                    PreferenceKeys.DOWNGRADE_TIMESTAMP to 0L,
+                    PreferenceKeys.SIGNATURE_TIMESTAMP to 0L,
+                ),
+                commitSync = true,
             )
-        )
+            if (bootCount >= 0) {
+                synchronized(writeLock) {
+                    dePrefs.edit(commit = true) {
+                        putInt(LAST_RESET_BOOT_COUNT_KEY, bootCount)
+                    }
+                }
+            }
+        }
         syncAll()
     }
 
@@ -396,6 +413,11 @@ class SettingsRepository internal constructor(
 
     /** Returns the current persisted monotonic revision token. */
     internal fun currentRevision(): Long = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+
+    private fun isInternalKey(key: String): Boolean =
+        key == LEGACY_QS_DATA_FIX_KEY ||
+            key == DE_PROVISIONAL_SEED_KEY ||
+            key == LAST_RESET_BOOT_COUNT_KEY
 
     private fun initDefaultsIfNeeded() {
         synchronized(writeLock) {
@@ -424,7 +446,7 @@ class SettingsRepository internal constructor(
                 reconcileCeStorageLocked()
             }
         }
-        syncAll()
+        syncAllAsync()
     }
 
     private fun isUserUnlocked(): Boolean {
@@ -467,6 +489,7 @@ class SettingsRepository internal constructor(
         private const val TAG = "Ipc"
         private const val LEGACY_QS_DATA_FIX_KEY = "enable_qs_data_fix"
         internal const val DE_PROVISIONAL_SEED_KEY = "_de_provisional_seed"
+        internal const val LAST_RESET_BOOT_COUNT_KEY = "_last_reset_boot_count"
 
         @Volatile private var instance: SettingsRepository? = null
 

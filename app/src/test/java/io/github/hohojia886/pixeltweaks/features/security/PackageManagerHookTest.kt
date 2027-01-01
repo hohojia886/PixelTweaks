@@ -178,10 +178,16 @@ class PackageManagerHookTest {
         assertFalse(PackageManagerHook.isSignatureBypassActiveForInstall())
     }
 
+    @Suppress("unused")
+    private class FakeInstallPackageHelperEntryOnly {
+        fun preparePackageLI(req: Any?) {}
+    }
+
     @Test
     fun testFailsClosedWhenSuspendBoundaryMethodsAreMissing() {
         whenever(classLoader.loadClass(anyString())).thenAnswer { invocation ->
             when (invocation.getArgument<String>(0)) {
+                "com.android.server.pm.InstallPackageHelper" -> FakeInstallPackageHelperEntryOnly::class.java
                 "com.android.server.pm.ComputerEngine" ->
                     throw AssertionError("Must not load/hook ComputerEngine when install suspend hooks are absent")
                 else -> throw ClassNotFoundException(invocation.getArgument(0))

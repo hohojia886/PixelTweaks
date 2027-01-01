@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Gesture
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -32,7 +28,10 @@ import io.github.hohojia886.pixeltweaks.BuildConfig
 import io.github.hohojia886.pixeltweaks.R
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsEvent
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState
+import io.github.hohojia886.pixeltweaks.core.ui.BatteryData
 import io.github.hohojia886.pixeltweaks.core.ui.DensityUtils
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Main Jetpack Compose screen rendering the reorganized v1.4.0 PixelTweaks Settings UI.
@@ -41,12 +40,14 @@ import io.github.hohojia886.pixeltweaks.core.ui.DensityUtils
  * System & Security, Battery Info, Debug Logging (Debug builds), and Others.
  *
  * @param uiState Current immutable [SettingsUiState] state instance.
+ * @param batteryDataFlow Isolated hardware battery telemetry stream collected only inside diagnostics.
  * @param onEvent Event callback dispatching intents to [io.github.hohojia886.pixeltweaks.app.presentation.SettingsViewModel].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
+    batteryDataFlow: StateFlow<BatteryData> = remember { MutableStateFlow(BatteryData()) },
     onEvent: (SettingsEvent) -> Unit,
 ) {
     val context = LocalContext.current
@@ -144,7 +145,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // 3. Gestures & Interactions
-            CategoryHeader(stringResource(R.string.category_interaction), Icons.Outlined.Gesture)
+            CategoryHeader(stringResource(R.string.category_interaction), AppIcons.Gesture)
             SettingsCard {
                 SwitchSettingItem(
                     title = stringResource(R.string.dt_launcher),
@@ -171,7 +172,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // 4. System & Security
-            CategoryHeader(stringResource(R.string.category_security), Icons.Outlined.Security)
+            CategoryHeader(stringResource(R.string.category_security), AppIcons.Security)
             SettingsCard {
                 SwitchSettingItem(
                     title = stringResource(R.string.unrestricted_screenshots),
@@ -218,12 +219,16 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // 5. Battery Info (Root Hardware Diagnostics)
-            BatteryDiagnosticsSection(uiState = uiState, onEvent = onEvent)
+            BatteryDiagnosticsSection(
+                enableBatteryInfo = uiState.enableBatteryInfo,
+                batteryDataFlow = batteryDataFlow,
+                onEvent = onEvent,
+            )
 
             // 6. Debug Logging (Debug builds only)
             if (BuildConfig.DEBUG) {
                 Spacer(modifier = Modifier.height(20.dp))
-                CategoryHeader(stringResource(R.string.category_debug), Icons.Outlined.BugReport)
+                CategoryHeader(stringResource(R.string.category_debug), AppIcons.BugReport)
                 SettingsCard {
                     SwitchSettingItem(
                         title = stringResource(R.string.master_log),
@@ -269,7 +274,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // 7. Others
-            CategoryHeader(stringResource(R.string.category_others), Icons.Outlined.MoreHoriz)
+            CategoryHeader(stringResource(R.string.category_others), AppIcons.MoreHoriz)
             OthersCard(
                 currentLanguageTag = uiState.currentLanguageTag,
                 onLanguageSelected = { tag -> onEvent(SettingsEvent.ChangeLanguage(tag)) },

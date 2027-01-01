@@ -26,6 +26,7 @@ import io.github.hohojia886.pixeltweaks.core.xposed.findMethod
 import io.github.hohojia886.pixeltweaks.core.xposed.hookAfterGuarded
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -81,15 +82,18 @@ object ClearAllButtonHook : FeatureHook {
             dismissAllTasksMethod = (findMethod(recentsViewClass, "dismissAllTasks", View::class.java)
                 ?: findMethod(recentsViewClass, "dismissAllTasks"))?.apply { isAccessible = true }
 
-            findMethod(recentsViewClass, "setVisibility", Int::class.java)?.let { method ->
+            resolveMethodBeforeView(recentsViewClass, "setVisibility", Int::class.javaPrimitiveType!!)?.let { method ->
                 ctx.module.hookAfterGuarded(method, health) { chain, _ ->
-                    updateButtonVisibility(chain.args[0] as Int)
+                    if (!recentsViewClass.isInstance(chain.thisObject)) return@hookAfterGuarded
+                    val visibility = chain.args.getOrNull(0) as? Int ?: return@hookAfterGuarded
+                    updateButtonVisibility(visibility)
                 }
             }
 
-            findMethod(actionsViewClass, "onFinishInflate")?.let { method ->
+            resolveMethodBeforeView(actionsViewClass, "onFinishInflate")?.let { method ->
                 ctx.module.hookAfterGuarded(method, health) { chain, _ ->
-                    val parent = chain.thisObject as FrameLayout
+                    val parent = chain.thisObject as? FrameLayout ?: return@hookAfterGuarded
+                    if (!actionsViewClass.isInstance(parent)) return@hookAfterGuarded
                     ProcessRuntime.notifyContextAvailable(parent.context)
                     injectButton(parent, recentsViewClass)
                 }
@@ -101,6 +105,35 @@ object ClearAllButtonHook : FeatureHook {
                 Logger.e(TAG, "Error", "Hook failed", e)
             }
         }
+    }
+
+    /**
+     * Resolves a concrete declared method on [clazz] or its non-framework subclasses, stopping
+     * strictly before [FrameLayout], [ViewGroup], [View], and [Any] so hooks never escalate to base views.
+     */
+    internal fun resolveMethodBeforeView(
+        clazz: Class<*>,
+        name: String,
+        vararg paramTypes: Class<*>,
+    ): Method? {
+        var current: Class<*>? = clazz
+        while (current != null &&
+            current != FrameLayout::class.java &&
+            current != ViewGroup::class.java &&
+            current != View::class.java &&
+            current != Any::class.java
+        ) {
+            try {
+                val method = current.getDeclaredMethod(name, *paramTypes)
+                if (!Modifier.isAbstract(method.modifiers)) {
+                    return method.apply { isAccessible = true }
+                }
+            } catch (_: NoSuchMethodException) {
+                // Keep walking subclasses below FrameLayout/ViewGroup/View.
+            }
+            current = current.superclass
+        }
+        return null
     }
 
     /** Updates volatile state from [settings]. Exposed for unit tests. */
@@ -316,7 +349,10 @@ object ClearAllButtonHook : FeatureHook {
     private fun updateButtonVisibility(systemVisibility: Int? = null) {
         iterateButtons { button ->
             val visibility = systemVisibility ?: (button.parent as? View)?.visibility ?: View.VISIBLE
-            button.visibility = if (isEnabled && (visibility == View.VISIBLE)) View.VISIBLE else View.GONE
+            val targetVisibility = if (isEnabled && (visibility == View.VISIBLE)) View.VISIBLE else View.GONE
+            if (button.visibility != targetVisibility) {
+                button.visibility = targetVisibility
+            }
         }
     }
 

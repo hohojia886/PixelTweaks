@@ -14,6 +14,10 @@ class DensityUtilsTest {
         assertEquals(192, DensityUtils.calculateTabletDpi(720))
         assertEquals(320, DensityUtils.calculateTabletDpi(0))
         assertEquals(320, DensityUtils.calculateTabletDpi(-1))
+        assertEquals(DensityUtils.MIN_TABLET_DPI, DensityUtils.calculateTabletDpi(1))
+        assertEquals(DensityUtils.MIN_TABLET_DPI, DensityUtils.calculateTabletDpi(10))
+        assertEquals(DensityUtils.MIN_TABLET_DPI, DensityUtils.calculateTabletDpi(200))
+        assertEquals(DensityUtils.MAX_TABLET_DPI, DensityUtils.calculateTabletDpi(4000))
     }
 
     @Test

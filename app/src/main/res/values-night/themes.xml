@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.PixelTweaks" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.PixelTweaks" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="q">false</item>
@@ -9,8 +9,6 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
 
-        <!-- Dark Mode: Background uses Surface, cards use SurfaceContainerHighest -->
-        <item name="android:windowBackground">?attr/colorSurface</item>
-        <item name="settingsCardBackground">?attr/colorSurfaceContainerHighest</item>
+        <item name="android:windowBackground">@android:color/system_neutral1_900</item>
     </style>
 </resources>

@@ -3,6 +3,7 @@ package io.github.hohojia886.pixeltweaks.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 
 /**
@@ -28,13 +29,16 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             runCatching {
                 val repo = SettingsRepository.getInstance(context)
+                val bootCount = runCatching {
+                    Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+                }.getOrDefault(-1)
                 when (action) {
                     Intent.ACTION_BOOT_COMPLETED -> {
                         repo.reconcileCeStorageIfUnlocked()
-                        repo.resetTransientSecurityOnBoot()
+                        repo.resetTransientSecurityOnBoot(bootCount)
                     }
                     Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
-                        repo.resetTransientSecurityOnBoot()
+                        repo.resetTransientSecurityOnBoot(bootCount)
                     }
                     else -> {
                         repo.reconcileCeStorageIfUnlocked()

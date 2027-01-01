@@ -71,4 +71,36 @@ class ClearAllButtonHookTest {
         context.resources.updateConfiguration(config, context.resources.displayMetrics)
         assertTrue(ClearAllButtonHook.isTabletMode(context))
     }
+
+    @Suppress("unused")
+    private class FakeRecentsWithOverride(ctx: android.content.Context) : android.widget.FrameLayout(ctx) {
+        override fun setVisibility(visibility: Int) {
+            super.setVisibility(visibility)
+        }
+    }
+
+    @Suppress("unused")
+    private class FakeActionsNoOverride(ctx: android.content.Context) : android.widget.FrameLayout(ctx)
+
+    @Test
+    fun testResolveMethodBeforeViewStopsBeforeFrameworkBaseViews() {
+        val override = ClearAllButtonHook.resolveMethodBeforeView(
+            FakeRecentsWithOverride::class.java,
+            "setVisibility",
+            Int::class.javaPrimitiveType!!,
+        )
+        kotlin.test.assertNotNull(override)
+        kotlin.test.assertEquals(FakeRecentsWithOverride::class.java, override.declaringClass)
+
+        kotlin.test.assertNull(
+            ClearAllButtonHook.resolveMethodBeforeView(FakeActionsNoOverride::class.java, "onFinishInflate")
+        )
+        kotlin.test.assertNull(
+            ClearAllButtonHook.resolveMethodBeforeView(
+                FakeActionsNoOverride::class.java,
+                "setVisibility",
+                Int::class.javaPrimitiveType!!,
+            )
+        )
+    }
 }

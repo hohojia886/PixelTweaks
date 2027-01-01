@@ -260,6 +260,12 @@ class QsBrightnessHookTest {
         // Synthetic element outside com.android.compose.ui.graphics is not a mirror.
         val localFake = FakeDrawInContainerElement()
         assertFalse(QsBrightnessHook.isSliderMirroringModifier(localFake))
+
+        assertTrue(QsBrightnessHook.isMirrorElementClassName("com.android.compose.ui.graphics.DrawInContainerElement"))
+        assertTrue(QsBrightnessHook.isMirrorElementClassName("com.android.compose.ui.graphics.DrawInOverlayModifier"))
+        assertTrue(QsBrightnessHook.isMirrorElementClassName("com.android.compose.ui.graphics.ContainerElement"))
+        assertFalse(QsBrightnessHook.isMirrorElementClassName("com.android.compose.ui.graphics.NormalElement"))
+        assertFalse(QsBrightnessHook.isMirrorElementClassName("com.example.DrawInContainerElement"))
     }
 
     @Test

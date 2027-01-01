@@ -32,15 +32,18 @@ object DensityUtils {
         return minOf(width, height)
     }
 
+    internal const val MIN_TABLET_DPI = 120
+    internal const val MAX_TABLET_DPI = 640
+
     /**
      * Calculates target DPI required to force smallest width (`sw >= 600dp`) for Tablet Mode.
-     * Formula: `targetDpi = (minPx * 160) / 600`.
+     * Formula: `targetDpi = (minPx * 160) / 600`, clamped to `[MIN_TABLET_DPI, MAX_TABLET_DPI]`.
      *
      * @param minPx Minimum physical screen pixel width.
      * @return Calculated integer DPI value.
      */
     fun calculateTabletDpi(minPx: Int): Int {
         if (minPx <= 0) return 320
-        return (minPx * 160) / 600
+        return ((minPx * 160) / 600).coerceIn(MIN_TABLET_DPI, MAX_TABLET_DPI)
     }
 }

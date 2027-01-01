@@ -79,7 +79,6 @@ object PreferenceDefaults {
         PreferenceKeys.ENABLE_DT_STATUSBAR to true,
         PreferenceKeys.ENABLE_EASY_UNLOCK to true,
         PreferenceKeys.ENABLE_EASY_UNLOCK_REBOOT to false,
-        PreferenceKeys.IS_FIRST_UNLOCK_DONE to false,
         PreferenceKeys.ALLOW_DOWNGRADE to false,
         PreferenceKeys.BYPASS_SIGNATURE to false,
         PreferenceKeys.ENABLE_MASTER_LOG to false,

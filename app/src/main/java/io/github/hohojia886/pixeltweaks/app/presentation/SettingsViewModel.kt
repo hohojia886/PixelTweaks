@@ -36,6 +36,9 @@ class SettingsViewModel(
     private val _uiState = MutableStateFlow(repository.loadInitialState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
+    private val _batteryData = MutableStateFlow(io.github.hohojia886.pixeltweaks.core.ui.BatteryData())
+    val batteryData: StateFlow<io.github.hohojia886.pixeltweaks.core.ui.BatteryData> = _batteryData.asStateFlow()
+
     private var batteryJob: Job? = null
     private var securityTimerJob: Job? = null
     @Volatile internal var isForeground: Boolean = false
@@ -109,10 +112,6 @@ class SettingsViewModel(
                 _uiState.update { it.copy(ringStrokeWidth = event.width) }
                 repository.savePreference(PreferenceKeys.RING_STROKE_WIDTH, event.width)
                 repository.dispatchUpdateBroadcast(PreferenceKeys.RING_STROKE_WIDTH, event.width)
-            }
-
-            is SettingsEvent.RefreshBatteryInfo -> {
-                viewModelScope.launch { fetchBatteryData() }
             }
 
             is SettingsEvent.ToggleUnrestrictedScreenshots -> {
@@ -354,31 +353,7 @@ class SettingsViewModel(
         val data = runInterruptible(Dispatchers.IO) {
             BatteryUtils.fetchBatteryInfoWithRoot()
         }
-        _uiState.update {
-            it.copy(
-                batteryStatus = data.status,
-                batteryVoltageMv = data.voltageMv,
-                batteryCurrentMa = data.currentMa,
-                batteryPowerWatts = data.powerWatts,
-                batteryCurrentChargeMah = data.currentChargeMah,
-                batteryMaxChargeVoltageMv = data.maxChargeVoltageMv,
-                batteryMaxChargeCurrentMa = data.maxChargeCurrentMa,
-                batteryCycles = data.cycles,
-                batteryRated = data.ratedMah,
-                batteryEstimated = data.estMah,
-                batteryCalculatedHealth = data.calculatedHealthCap,
-                batteryHealthCapIndex = data.healthCapIndex,
-                batteryOverallHealth = data.overallHealth,
-                batteryTemp = data.tempCelsius,
-                batteryResistanceAvg = data.resAvgMilli,
-                batteryResistanceNow = data.resNowMilli,
-                batteryHealthImpIndex = data.healthImpIndex,
-                batterySerialNumber = data.serialNumber,
-                batteryFirstUsage = data.firstUsageDate,
-                batteryAge = data.batteryAge,
-                batteryAafvOffset = data.aafvMilli,
-            )
-        }
+        _batteryData.value = data
     }
 
     private fun syncSecurityTimersState() {

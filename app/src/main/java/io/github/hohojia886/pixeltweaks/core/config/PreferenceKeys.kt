@@ -16,20 +16,6 @@ object PreferenceKeys {
     const val EXTRA_KEY = "key"
     const val EXTRA_VALUE = "value"
 
-    const val EXTRA_BATTERY_CYCLES = "battery_cycles"
-    const val EXTRA_BATTERY_RATED = "battery_rated"
-    const val EXTRA_BATTERY_ESTIMATED = "battery_estimated"
-    const val EXTRA_BATTERY_HEALTH_CAP_INDEX = "battery_health_cap_index"
-    const val EXTRA_BATTERY_OVERALL_HEALTH = "battery_overall_health"
-    const val EXTRA_BATTERY_TEMP = "battery_temp"
-    const val EXTRA_BATTERY_RESISTANCE_AVG = "battery_resistance_avg"
-    const val EXTRA_BATTERY_RESISTANCE_NOW = "battery_resistance_now"
-    const val EXTRA_BATTERY_HEALTH_IMP_INDEX = "battery_health_imp_index"
-    const val EXTRA_BATTERY_SERIAL_NUMBER = "battery_serial_number"
-    const val EXTRA_BATTERY_FIRST_USAGE = "battery_first_usage"
-    const val EXTRA_BATTERY_AGE = "battery_age"
-    const val EXTRA_BATTERY_AAFV_OFFSET = "battery_aafv_offset"
-
     /** Feature toggles across Status Bar, Interface, Quick Settings, Gestures, Security, and Battery UI. */
     const val APP_LANGUAGE = "app_language"
     const val ENABLE_BATTERY_INFO = "enable_battery_info"
@@ -50,7 +36,6 @@ object PreferenceKeys {
     const val ENABLE_EASY_UNLOCK = "enable_easy_unlock"
     const val ENABLE_EASY_UNLOCK_REBOOT = "enable_easy_unlock_reboot"
     const val ENABLE_TABLET_MODE = "enable_tablet_mode"
-    const val IS_FIRST_UNLOCK_DONE = "is_first_unlock_done"
 
     /** Numerical and sub-feature configuration parameters. */
     const val NETWORK_TRAFFIC_INTERVAL = "network_traffic_interval"

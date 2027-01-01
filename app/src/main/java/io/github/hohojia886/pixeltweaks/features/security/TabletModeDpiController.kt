@@ -66,7 +66,18 @@ internal object TabletModeDpiController {
         return DensityUtils.calculateTabletDpi(minPx)
     }
 
+    internal var windowManagerProviderForTest: (() -> Any?)? = null
+
+    internal fun resetForTest() {
+        appliedTabletMode = null
+        cachedWms = null
+        cachedSetDpiMethod = null
+        cachedClearDpiMethod = null
+        windowManagerProviderForTest = null
+    }
+
     private fun getIWindowManager(): Any? {
+        windowManagerProviderForTest?.let { return it() }
         if (cachedWms != null) return cachedWms
         return runCatching {
             val smClass = Class.forName("android.os.ServiceManager")
@@ -83,33 +94,44 @@ internal object TabletModeDpiController {
     }
 
     private fun updateSystemServerDensity(context: Context, enabled: Boolean) {
-        runCatching {
-            val wms = getIWindowManager()
-            if (wms != null) {
-                if (enabled) {
-                    val targetDpi = computeTargetTabletDpi(context)
-                    if (cachedSetDpiMethod == null) {
-                        cachedSetDpiMethod = wms.javaClass.methods.firstOrNull { it.name == "setForcedDisplayDensityForUser" }
-                    }
-                    if (cachedSetDpiMethod != null) {
-                        cachedSetDpiMethod!!.invoke(wms, Display.DEFAULT_DISPLAY, targetDpi, -2)
-                        appliedTabletMode = true
-                        Logger.i(TAG, "Success", "Successfully called setForcedDisplayDensityForUser(DEFAULT_DISPLAY, $targetDpi, USER_CURRENT)")
-                        return
-                    }
-                } else {
-                    if (cachedClearDpiMethod == null) {
-                        cachedClearDpiMethod = wms.javaClass.methods.firstOrNull { it.name == "clearForcedDisplayDensityForUser" }
-                    }
-                    if (cachedClearDpiMethod != null) {
-                        cachedClearDpiMethod!!.invoke(wms, Display.DEFAULT_DISPLAY, -2)
-                        appliedTabletMode = false
-                        Logger.i(TAG, "Success", "Successfully called clearForcedDisplayDensityForUser(DEFAULT_DISPLAY, USER_CURRENT)")
-                        return
+        val intType = Int::class.javaPrimitiveType
+        val iwmSucceeded = runCatching {
+            val wms = getIWindowManager() ?: return@runCatching false
+            if (enabled) {
+                val targetDpi = computeTargetTabletDpi(context)
+                if (cachedSetDpiMethod == null) {
+                    cachedSetDpiMethod = wms.javaClass.methods.firstOrNull { method ->
+                        method.name == "setForcedDisplayDensityForUser" &&
+                            method.parameterTypes.size == 3 &&
+                            method.parameterTypes.all { it == intType }
                     }
                 }
+                val method = cachedSetDpiMethod ?: return@runCatching false
+                method.invoke(wms, Display.DEFAULT_DISPLAY, targetDpi, -2)
+                appliedTabletMode = true
+                Logger.i(TAG, "Success", "Successfully called setForcedDisplayDensityForUser(DEFAULT_DISPLAY, $targetDpi, USER_CURRENT)")
+                true
+            } else {
+                if (cachedClearDpiMethod == null) {
+                    cachedClearDpiMethod = wms.javaClass.methods.firstOrNull { method ->
+                        method.name == "clearForcedDisplayDensityForUser" &&
+                            method.parameterTypes.size == 2 &&
+                            method.parameterTypes.all { it == intType }
+                    }
+                }
+                val method = cachedClearDpiMethod ?: return@runCatching false
+                method.invoke(wms, Display.DEFAULT_DISPLAY, -2)
+                appliedTabletMode = false
+                Logger.i(TAG, "Success", "Successfully called clearForcedDisplayDensityForUser(DEFAULT_DISPLAY, USER_CURRENT)")
+                true
             }
+        }.onFailure { e ->
+            Logger.w(TAG, "Fallback", "IWindowManager density update failed; falling back to Settings.Secure: ${e.message}")
+        }.getOrDefault(false)
 
+        if (iwmSucceeded) return
+
+        runCatching {
             if (enabled) {
                 val targetDpi = computeTargetTabletDpi(context)
                 Settings.Secure.putInt(context.contentResolver, "display_density_forced", targetDpi)
@@ -121,7 +143,7 @@ internal object TabletModeDpiController {
                 Logger.i(TAG, "Active", "Fallback: Cleared display_density_forced")
             }
         }.onFailure { e ->
-            Logger.e(TAG, "Error", "Failed to update display density in SystemServer", e)
+            Logger.e(TAG, "Error", "Failed to update display density via Settings.Secure fallback", e)
         }
     }
 }

@@ -1,11 +1,9 @@
 package io.github.hohojia886.pixeltweaks.core.logging
 
-import android.content.Intent
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
-import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -112,46 +110,6 @@ object Logger {
         }
     }
 
-    /**
-     * Handles real-time log toggle updates received directly via IPC broadcast intents.
-     *
-     * @param intent Incoming [IpcContract.ACTION_SETTINGS_SYNC] or [IpcContract.ACTION_SETTING_CHANGED] intent.
-     */
-    fun handleBroadcast(intent: Intent) {
-        val action = intent.action ?: return
-
-        var isChanged = false
-        var targetKey = ""
-        var targetValue = false
-
-        if (action == IpcContract.ACTION_SETTINGS_SYNC) {
-            isMasterEnabled = intent.getBooleanExtra(PreferenceKeys.ENABLE_MASTER_LOG, false)
-            logSecurity = intent.getBooleanExtra(PreferenceKeys.LOG_SECURITY, true)
-            logInterface = intent.getBooleanExtra(PreferenceKeys.LOG_INTERFACE, true)
-            logGestures = intent.getBooleanExtra(PreferenceKeys.LOG_GESTURES, true)
-            logQuickSettings = intent.getBooleanExtra(PreferenceKeys.LOG_QUICK_SETTINGS, true)
-            isChanged = true
-            targetKey = "ALL_SETTINGS"
-            targetValue = isMasterEnabled
-        } else if (action == IpcContract.ACTION_SETTING_CHANGED) {
-            val key = intent.getStringExtra(PreferenceKeys.EXTRA_KEY) ?: return
-            val value = intent.getBooleanExtra(PreferenceKeys.EXTRA_VALUE, true)
-            when (key) {
-                PreferenceKeys.ENABLE_MASTER_LOG -> if (isMasterEnabled != value) { isMasterEnabled = value; isChanged = true }
-                PreferenceKeys.LOG_SECURITY -> if (logSecurity != value) { logSecurity = value; isChanged = true }
-                PreferenceKeys.LOG_INTERFACE -> if (logInterface != value) { logInterface = value; isChanged = true }
-                PreferenceKeys.LOG_GESTURES -> if (logGestures != value) { logGestures = value; isChanged = true }
-                PreferenceKeys.LOG_QUICK_SETTINGS -> if (logQuickSettings != value) { logQuickSettings = value; isChanged = true }
-            }
-            targetKey = key
-            targetValue = value
-        }
-
-        if (isChanged && (isMasterEnabled || targetKey == PreferenceKeys.ENABLE_MASTER_LOG)) {
-            logToggleDebounced(targetKey, targetValue)
-        }
-    }
-
     private fun logToggleDebounced(targetKey: String, targetValue: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (targetKey != lastBroadcastKey || now - lastBroadcastTime > 2000L) {
@@ -162,16 +120,7 @@ object Logger {
     }
 
     /** Returns true if logs for [tag] are active under current master and category switches. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun isLoggable(tag: String): Boolean = isMasterEnabled && isSubEnabled(tag)
-
-    /** Logs a debug message if master and category toggles are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun d(tag: String, msg: String) {
-        if (isMasterEnabled && isSubEnabled(tag)) {
-            runCatching { logger.d("PXTK_$tag", msg) }
-        }
-    }
+    fun isLoggable(tag: String): Boolean = isMasterEnabled && isSubEnabled(tag)
 
     /** Logs a lazily formatted debug message only when master and category toggles are enabled. */
     inline fun d(tag: String, crossinline msg: () -> String) {
@@ -181,8 +130,7 @@ object Logger {
     }
 
     /** Logs a debug message with a bracketed `[status]` prefix if master and sub-toggle are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun d(tag: String, status: String, msg: String) {
+    fun d(tag: String, status: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.d("PXTK_$tag", "[$status] $msg") }
         }
@@ -195,14 +143,6 @@ object Logger {
         }
     }
 
-    /** Logs an info message if master and category toggles are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun i(tag: String, msg: String) {
-        if (isMasterEnabled && isSubEnabled(tag)) {
-            runCatching { logger.i("PXTK_$tag", msg) }
-        }
-    }
-
     /** Logs a lazily formatted info message only when master and category toggles are enabled. */
     inline fun i(tag: String, crossinline msg: () -> String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
@@ -211,8 +151,7 @@ object Logger {
     }
 
     /** Logs an info message with a bracketed `[status]` prefix if master and sub-toggle are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun i(tag: String, status: String, msg: String) {
+    fun i(tag: String, status: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.i("PXTK_$tag", "[$status] $msg") }
         }
@@ -226,38 +165,15 @@ object Logger {
     }
 
     /**
-     * Logs an error message with an optional [Throwable].
-     * Critical `"Hook"`, `"Runtime"`, `"Settings"`, `"Ipc"`, and `"SystemUiEventHub"` errors are
-     * always logged regardless of master/sub toggles.
-     */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun e(tag: String, msg: String, tr: Throwable? = null) {
-        if (isMasterEnabled || tag == "Hook" || tag == "Runtime" ||
-            tag == "Settings" || tag == "Ipc" || tag == "SystemUiEventHub"
-        ) {
-            runCatching { logger.e("PXTK_$tag", msg, tr) }
-        }
-    }
-
-    /**
      * Logs an error message with a bracketed `[status]` prefix and optional [Throwable].
      * Critical `"Hook"`, `"Runtime"`, `"Settings"`, `"Ipc"`, and `"SystemUiEventHub"` errors are
      * always logged regardless of master/sub toggles.
      */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun e(tag: String, status: String, msg: String, tr: Throwable? = null) {
+    fun e(tag: String, status: String, msg: String, tr: Throwable? = null) {
         if (isMasterEnabled || tag == "Hook" || tag == "Runtime" ||
             tag == "Settings" || tag == "Ipc" || tag == "SystemUiEventHub"
         ) {
             runCatching { logger.e("PXTK_$tag", "[$status] $msg", tr) }
-        }
-    }
-
-    /** Logs a warning message if master and category toggles are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun w(tag: String, msg: String) {
-        if (isMasterEnabled && isSubEnabled(tag)) {
-            runCatching { logger.w("PXTK_$tag", msg) }
         }
     }
 
@@ -269,8 +185,7 @@ object Logger {
     }
 
     /** Logs a warning message with a bracketed `[status]` prefix if master and sub-toggle are enabled. */
-    @Suppress("NOTHING_TO_INLINE")
-    inline fun w(tag: String, status: String, msg: String) {
+    fun w(tag: String, status: String, msg: String) {
         if (isMasterEnabled && isSubEnabled(tag)) {
             runCatching { logger.w("PXTK_$tag", "[$status] $msg") }
         }

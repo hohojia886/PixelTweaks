@@ -87,25 +87,6 @@ class LoggerTest {
     }
 
     @Test
-    fun testHandleBroadcastSyncSettings() {
-        val intent = Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
-            putExtra(PreferenceKeys.ENABLE_MASTER_LOG, true)
-            putExtra(PreferenceKeys.LOG_SECURITY, false)
-            putExtra(PreferenceKeys.LOG_INTERFACE, false)
-            putExtra(PreferenceKeys.LOG_GESTURES, false)
-            putExtra(PreferenceKeys.LOG_QUICK_SETTINGS, false)
-        }
-
-        Logger.handleBroadcast(intent)
-
-        assertTrue(Logger.isMasterEnabled)
-        assertFalse(Logger.logSecurity)
-        assertFalse(Logger.logInterface)
-        assertFalse(Logger.logGestures)
-        assertFalse(Logger.logQuickSettings)
-    }
-
-    @Test
     fun testMockLoggerCapturedMessagesAndAlwaysLogsHookRuntimeErrors() {
         var lastTag = ""
         var lastMsg = ""

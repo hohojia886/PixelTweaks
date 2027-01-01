@@ -29,6 +29,7 @@ import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -137,6 +138,15 @@ object QsBrightnessHook : FeatureHook {
     private val sliderModifierOrigins = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val sliderMirrorStates = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
 
+    // Hot-path reflection and resource caches cleared on resetForTest().
+    @Volatile private var cachedPunchHoleInvokeMethod: Method? = null
+    private val slotInvokeMethodCache = ConcurrentHashMap<Class<*>, Method>()
+    private val startGroupMethodCache = ConcurrentHashMap<Class<*>, Method>()
+    private val endGroupMethodCache = ConcurrentHashMap<Class<*>, Method>()
+    private val contentScopeClassCache = ConcurrentHashMap<Class<*>, Boolean>()
+    @Volatile private var cachedSplitShadeBoolId: Int = -1
+    @Volatile private var cachedAutoBrightnessAvailable: Boolean? = null
+
     @Volatile private var androidViewFactorySlot: Any? = null
     @Volatile private var androidViewUpdateSlot: Any? = null
 
@@ -244,6 +254,13 @@ object QsBrightnessHook : FeatureHook {
         paddedSliderModifiers.clear()
         sliderModifierOrigins.clear()
         sliderMirrorStates.clear()
+        cachedPunchHoleInvokeMethod = null
+        slotInvokeMethodCache.clear()
+        startGroupMethodCache.clear()
+        endGroupMethodCache.clear()
+        contentScopeClassCache.clear()
+        cachedSplitShadeBoolId = -1
+        cachedAutoBrightnessAvailable = null
     }
 
     internal fun clearSlotCaches() {
@@ -322,16 +339,18 @@ object QsBrightnessHook : FeatureHook {
      */
     internal fun isSliderMirroringModifier(modifier: Any): Boolean {
         sliderMirrorStates[modifier]?.let { return it }
-        val mirroring = collectModifierElementNames(modifier).any { name ->
-            val simple = name.substringAfterLast('.')
-            name.startsWith(MIRROR_ELEMENT_PACKAGE) && (
-                simple.startsWith("DrawInContainer") ||
-                    simple.startsWith("DrawInOverlay") ||
-                    simple == "ContainerElement"
-                )
-        }
+        val mirroring = collectModifierElementNames(modifier).any(::isMirrorElementClassName)
         sliderMirrorStates[modifier] = mirroring
         return mirroring
+    }
+
+    internal fun isMirrorElementClassName(name: String): Boolean {
+        val simple = name.substringAfterLast('.')
+        return name.startsWith(MIRROR_ELEMENT_PACKAGE) && (
+            simple.startsWith("DrawInContainer") ||
+                simple.startsWith("DrawInOverlay") ||
+                simple == "ContainerElement"
+            )
     }
 
     internal fun setComposeHandlesForTest(
@@ -506,8 +525,10 @@ object QsBrightnessHook : FeatureHook {
         val proxyProvider = createFunction0Proxy(fn0, "PXTKPunchHoleProvider") {
             val provider = punchHoleProviderRef?.get() ?: return@createFunction0Proxy null
             runCatching {
-                provider.javaClass.methods.firstOrNull { it.name == "invoke" && it.parameterCount == 0 }
-                    ?.invoke(provider)
+                val invoke = cachedPunchHoleInvokeMethod?.takeIf { it.declaringClass.isInstance(provider) }
+                    ?: provider.javaClass.methods.firstOrNull { it.name == "invoke" && it.parameterCount == 0 }
+                        ?.also { cachedPunchHoleInvokeMethod = it }
+                invoke?.invoke(provider)
             }.onFailure { e ->
                 Logger.d(TAG, "Probe", "Punch-hole roundRectProvider invoke skipped: ${e.message}")
             }.getOrNull()
@@ -937,17 +958,9 @@ object QsBrightnessHook : FeatureHook {
         val foldIn = modifierFoldInMethod ?: return emptyList()
         val fn2 = function2Class ?: return emptyList()
         val names = ArrayList<String>()
-        val op = Proxy.newProxyInstance(fn2.classLoader, arrayOf(fn2)) { proxy, method, proxyArgs ->
-            when (method.name) {
-                "invoke" -> {
-                    proxyArgs?.getOrNull(1)?.let { element -> names.add(element.javaClass.name) }
-                    names
-                }
-                "equals" -> proxy === proxyArgs?.getOrNull(0)
-                "hashCode" -> System.identityHashCode(proxy)
-                "toString" -> "PXTKModifierFold"
-                else -> null
-            }
+        val op = createLambdaProxy(fn2, "PXTKModifierFold") { proxyArgs ->
+            proxyArgs?.getOrNull(1)?.let { element -> names.add(element.javaClass.name) }
+            names
         }
         return runCatching {
             foldIn.invoke(modifier, names, op)
@@ -973,91 +986,95 @@ object QsBrightnessHook : FeatureHook {
     }
 
     private fun invokeComposableSlot(slot: Any, composer: Any, changed: Any?) {
-        val invoke = slot.javaClass.methods.firstOrNull { it.name == "invoke" && it.parameterCount == 2 }
+        val clazz = slot.javaClass
+        val invoke = slotInvokeMethodCache[clazz]
+            ?: clazz.methods.firstOrNull { it.name == "invoke" && it.parameterCount == 2 }
+                ?.also { slotInvokeMethodCache[clazz] = it }
             ?: return
         invoke.invoke(slot, composer, changed ?: 0)
     }
 
     private fun startGroup(composer: Any, key: Int) {
-        val method = composer.javaClass.methods.firstOrNull {
-            (it.name == "startReplaceGroup" || it.name == "startReplaceableGroup") &&
-                it.parameterCount == 1 &&
-                it.parameterTypes[0] == java.lang.Integer.TYPE
-        } ?: return
+        val clazz = composer.javaClass
+        val method = startGroupMethodCache[clazz]
+            ?: clazz.methods.firstOrNull {
+                (it.name == "startReplaceGroup" || it.name == "startReplaceableGroup") &&
+                    it.parameterCount == 1 &&
+                    it.parameterTypes[0] == java.lang.Integer.TYPE
+            }?.also { startGroupMethodCache[clazz] = it }
+            ?: return
         method.invoke(composer, key)
     }
 
     private fun endGroup(composer: Any) {
-        val method = composer.javaClass.methods.firstOrNull {
-            (it.name == "endReplaceGroup" || it.name == "endReplaceableGroup") && it.parameterCount == 0
-        } ?: return
+        val clazz = composer.javaClass
+        val method = endGroupMethodCache[clazz]
+            ?: clazz.methods.firstOrNull {
+                (it.name == "endReplaceGroup" || it.name == "endReplaceableGroup") && it.parameterCount == 0
+            }?.also { endGroupMethodCache[clazz] = it }
+            ?: return
         method.invoke(composer)
     }
 
     private fun isContentScope(arg: Any): Boolean {
-        if (arg.javaClass.interfaces.any { it.name == "com.android.compose.animation.scene.ContentScope" }) {
-            return true
+        val clazz = arg.javaClass
+        return contentScopeClassCache.computeIfAbsent(clazz) { c ->
+            c.interfaces.any { it.name == "com.android.compose.animation.scene.ContentScope" } ||
+                c.methods.any { it.name == "Element" && it.parameterTypes.size == 5 }
         }
-        return arg.javaClass.methods.any { it.name == "Element" && it.parameterTypes.size == 5 }
     }
 
     private fun isSplitShade(): Boolean {
         val context = ProcessRuntime.currentContext ?: return false
-        val id = context.resources.getIdentifier(
-            "config_use_split_notification_shade",
-            "bool",
-            IpcContract.SYSTEMUI_PACKAGE,
-        )
+        var id = cachedSplitShadeBoolId
+        if (id < 0) {
+            id = context.resources.getIdentifier(
+                "config_use_split_notification_shade",
+                "bool",
+                IpcContract.SYSTEMUI_PACKAGE,
+            )
+            cachedSplitShadeBoolId = id
+        }
         return id != 0 && runCatching { context.resources.getBoolean(id) }.onFailure { e ->
             Logger.d(TAG, "Probe", "Failed reading config_use_split_notification_shade: ${e.message}")
         }.getOrDefault(false)
     }
 
     private fun isAutoBrightnessAvailable(): Boolean {
+        cachedAutoBrightnessAvailable?.let { return it }
         val resources = Resources.getSystem()
         val id = resources.getIdentifier("config_automatic_brightness_available", "bool", "android")
-        return id == 0 || runCatching { resources.getBoolean(id) }.onFailure { e ->
+        val available = id == 0 || runCatching { resources.getBoolean(id) }.onFailure { e ->
             Logger.d(TAG, "Probe", "Failed reading config_automatic_brightness_available: ${e.message}")
         }.getOrDefault(true)
+        cachedAutoBrightnessAvailable = available
+        return available
     }
 
     private fun packComposeColor(argb: Int): Long = (argb.toLong() and 0xFFFFFFFFL) shl 32
 
-    private fun createFunction0Proxy(fn0: Class<*>, label: String, block: () -> Any?): Any =
-        Proxy.newProxyInstance(fn0.classLoader, arrayOf(fn0)) { proxy, method, args ->
+    private fun createLambdaProxy(iface: Class<*>, label: String, onInvoke: (Array<Any?>?) -> Any?): Any =
+        Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { proxy, method, args ->
             when (method.name) {
-                "invoke" -> block()
+                "invoke" -> onInvoke(args)
                 "equals" -> proxy === args?.getOrNull(0)
                 "hashCode" -> System.identityHashCode(proxy)
                 "toString" -> label
                 else -> null
             }
         }
+
+    private fun createFunction0Proxy(fn0: Class<*>, label: String, block: () -> Any?): Any =
+        createLambdaProxy(fn0, label) { block() }
 
     private fun createFunction1Proxy(fn1: Class<*>, label: String, block: (Any?) -> Any?): Any =
-        Proxy.newProxyInstance(fn1.classLoader, arrayOf(fn1)) { proxy, method, args ->
-            when (method.name) {
-                "invoke" -> block(args?.getOrNull(0))
-                "equals" -> proxy === args?.getOrNull(0)
-                "hashCode" -> System.identityHashCode(proxy)
-                "toString" -> label
-                else -> null
-            }
-        }
+        createLambdaProxy(fn1, label) { args -> block(args?.getOrNull(0)) }
 
     private fun createFunction2Proxy(fn2: Class<*>, label: String, block: (Any, Any?) -> Unit): Any =
-        Proxy.newProxyInstance(fn2.classLoader, arrayOf(fn2)) { proxy, method, args ->
-            when (method.name) {
-                "invoke" -> {
-                    val composer = args?.getOrNull(0)
-                    if (composer != null) block(composer, args.getOrNull(1))
-                    kotlinUnit
-                }
-                "equals" -> proxy === args?.getOrNull(0)
-                "hashCode" -> System.identityHashCode(proxy)
-                "toString" -> label
-                else -> null
-            }
+        createLambdaProxy(fn2, label) { args ->
+            val composer = args?.getOrNull(0)
+            if (composer != null) block(composer, args.getOrNull(1))
+            kotlinUnit
         }
 
     private fun allocateInstanceUnsafe(clazz: Class<*>): Any? {

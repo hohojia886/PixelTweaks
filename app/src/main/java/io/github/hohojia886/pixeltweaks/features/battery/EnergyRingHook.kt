@@ -52,8 +52,12 @@ object EnergyRingHook : FeatureHook {
 
     private val isHooked = AtomicBoolean(false)
     private val receiversRegistered = AtomicBoolean(false)
-    private var overlayView: EnergyRingView? = null
-    private var windowManager: WindowManager? = null
+    @Volatile private var boundAppContext: Context? = null
+    @Volatile private var overlayView: EnergyRingView? = null
+    @Volatile private var windowManager: WindowManager? = null
+
+    internal val hasAttachedOverlayForTest: Boolean
+        get() = overlayView != null
 
     private val batteryListener: (SystemBatteryState) -> Unit = { state ->
         if (state.level >= 0) {
@@ -104,10 +108,13 @@ object EnergyRingHook : FeatureHook {
         }
 
         ctx.runtime.onContextReady { app ->
+            boundAppContext = app
             applySettingsSnapshot(ctx.settings)
             registerBatteryAndScreenReceivers(app)
-            app.mainExecutor.execute {
-                setupOverlayView(app)
+            if (isEnabled) {
+                app.mainExecutor.execute {
+                    setupOverlayView(app)
+                }
             }
         }
     }
@@ -138,6 +145,7 @@ object EnergyRingHook : FeatureHook {
         isPowerSaveMode = false
         isScreenOn = true
         receiversRegistered.set(false)
+        boundAppContext = null
         overlayView = null
         windowManager = null
     }
@@ -168,17 +176,14 @@ object EnergyRingHook : FeatureHook {
 
     @SuppressLint("WrongConstant")
     private fun setupOverlayView(context: Context) {
+        if (!isEnabled) return
         runCatching {
-            windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            val wm = windowManager ?: return@runCatching
-
             if (overlayView != null) {
                 pushConfigToView()
                 return@runCatching
             }
-
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@runCatching
             val view = EnergyRingView(context)
-            overlayView = view
 
             val statusBarHeight = getStatusBarHeight(context)
             val params = WindowManager.LayoutParams(
@@ -196,10 +201,28 @@ object EnergyRingHook : FeatureHook {
             }
 
             wm.addView(view, params)
+            windowManager = wm
+            overlayView = view
             pushConfigToView()
             Logger.i(TAG, "Success", "EnergyRing overlay view attached successfully")
         }.onFailure { e ->
+            overlayView = null
+            windowManager = null
             Logger.e(TAG, "Error", "Failed to setup EnergyRing overlay view", e)
+        }
+    }
+
+    private fun detachOverlayView() {
+        val view = overlayView ?: return
+        val wm = windowManager
+        overlayView = null
+        windowManager = null
+        if (wm != null) {
+            runCatching {
+                wm.removeViewImmediate(view)
+            }.onFailure {
+                runCatching { wm.removeView(view) }
+            }
         }
     }
 
@@ -218,6 +241,22 @@ object EnergyRingHook : FeatureHook {
     }
 
     private fun updateOverlayConfig() {
-        overlayView?.post { pushConfigToView() }
+        val currentView = overlayView
+        if (isEnabled) {
+            if (currentView != null) {
+                currentView.post { pushConfigToView() }
+            } else {
+                boundAppContext?.let { app ->
+                    app.mainExecutor.execute { setupOverlayView(app) }
+                }
+            }
+        } else if (currentView != null) {
+            val app = boundAppContext
+            if (app != null) {
+                app.mainExecutor.execute { detachOverlayView() }
+            } else {
+                currentView.post { detachOverlayView() }
+            }
+        }
     }
 }

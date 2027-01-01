@@ -54,6 +54,7 @@ class SettingsActivity : AppCompatActivity() {
             PixelTweaksTheme {
                 SettingsScreen(
                     uiState = uiState,
+                    batteryDataFlow = viewModel.batteryData,
                     onEvent = viewModel::onEvent,
                 )
             }

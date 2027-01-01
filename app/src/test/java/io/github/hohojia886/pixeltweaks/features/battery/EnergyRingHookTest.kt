@@ -107,4 +107,66 @@ class EnergyRingHookTest {
         kotlin.test.assertFalse(view.shouldBeVisibleNow())
         assertEquals(android.view.View.GONE, view.visibility)
     }
+
+    @Test
+    fun testOverlaySkipsMountWhenDisabledRetriesAfterAddViewFailureAndDetachesOnDisable() {
+        val baseCtx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val mockWm = mock(android.view.WindowManager::class.java)
+        var failAddView = true
+        org.mockito.kotlin.doAnswer {
+            if (failAddView) throw android.view.WindowManager.BadTokenException("not ready")
+            null
+        }.whenever(mockWm).addView(org.mockito.kotlin.any(), org.mockito.kotlin.any())
+
+        val wrapperCtx = object : android.content.ContextWrapper(baseCtx) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.WINDOW_SERVICE) mockWm else super.getSystemService(name)
+        }
+
+        // Disabled on context ready: overlay must NOT attach.
+        ModuleSettings.putForTest(PreferenceKeys.ENABLE_CAMERA_ENERGY_RING, false)
+        EnergyRingHook.onHook(HookContext(module, javaClass.classLoader!!, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
+        ProcessRuntime.notifyContextAvailable(wrapperCtx)
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasks()
+        kotlin.test.assertFalse(EnergyRingHook.hasAttachedOverlayForTest)
+
+        // Enabling while WindowManager.addView fails must leave overlayView null for future retry.
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CAMERA_ENERGY_RING)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+            }
+        )
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasks()
+        kotlin.test.assertFalse(EnergyRingHook.hasAttachedOverlayForTest)
+
+        // Once WindowManager accepts addView, toggling attaches cleanly.
+        failAddView = false
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CAMERA_ENERGY_RING)
+                putExtra(PreferenceKeys.EXTRA_VALUE, false)
+            }
+        )
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CAMERA_ENERGY_RING)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+            }
+        )
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasks()
+        assertTrue(EnergyRingHook.hasAttachedOverlayForTest)
+
+        // Toggling off detaches overlay cleanly.
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CAMERA_ENERGY_RING)
+                putExtra(PreferenceKeys.EXTRA_VALUE, false)
+            }
+        )
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasks()
+        kotlin.test.assertFalse(EnergyRingHook.hasAttachedOverlayForTest)
+        org.mockito.Mockito.verify(mockWm).removeViewImmediate(org.mockito.kotlin.any())
+    }
 }

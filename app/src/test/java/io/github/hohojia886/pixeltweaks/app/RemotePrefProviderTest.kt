@@ -47,18 +47,15 @@ class RemotePrefProviderTest {
         assertTrue(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, 4))
         assertTrue(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, 6))
         assertTrue(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, 16))
-        assertTrue(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.IS_FIRST_UNLOCK_DONE, true))
 
         // Out-of-range or mismatched types must be rejected.
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, 3))
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, 17))
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXPECTED_PASS_LEN, "6"))
-        assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.IS_FIRST_UNLOCK_DONE, 1))
 
         // Sensitive security and internal module keys are disallowed externally.
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.ALLOW_DOWNGRADE, true))
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.BYPASS_SIGNATURE, true))
-        assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXTRA_BATTERY_CYCLES, 50))
         assertFalse(RemotePrefProvider.isValidExternalWrite(PreferenceKeys.EXTRA_KEY, "k"))
     }
 
@@ -105,9 +102,8 @@ class RemotePrefProviderTest {
 
         val attempt = Bundle().apply {
             putInt(PreferenceKeys.EXPECTED_PASS_LEN, 6)
-            putBoolean(PreferenceKeys.IS_FIRST_UNLOCK_DONE, true)
             putBoolean(PreferenceKeys.BYPASS_SIGNATURE, true)
-            putInt(PreferenceKeys.EXTRA_BATTERY_CYCLES, 123)
+            putBoolean(PreferenceKeys.ALLOW_DOWNGRADE, true)
         }
         val res = provider.call("put", null, attempt)
         assertNotNull(res)
@@ -115,9 +111,8 @@ class RemotePrefProviderTest {
         val systemUiRead = provider.call("get", null, null)
         assertNotNull(systemUiRead)
         assertEquals(6, systemUiRead.getInt(PreferenceKeys.EXPECTED_PASS_LEN))
-        assertTrue(systemUiRead.getBoolean(PreferenceKeys.IS_FIRST_UNLOCK_DONE))
         assertFalse(systemUiRead.containsKey(PreferenceKeys.BYPASS_SIGNATURE))
-        assertFalse(systemUiRead.containsKey(PreferenceKeys.EXTRA_BATTERY_CYCLES))
+        assertFalse(systemUiRead.containsKey(PreferenceKeys.ALLOW_DOWNGRADE))
     }
 
     @Test

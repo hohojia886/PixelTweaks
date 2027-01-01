@@ -1,30 +1,30 @@
 package io.github.hohojia886.pixeltweaks.features.statusbar
 
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
-import android.service.notification.StatusBarNotification
-import android.view.View
-import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
 import io.github.hohojia886.pixeltweaks.core.xposed.HookContext
 import io.github.hohojia886.pixeltweaks.core.xposed.ProcessRuntime
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.lang.reflect.Method
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,7 +33,6 @@ class HideVpnIconHookTest {
 
     private lateinit var module: XposedModule
     private lateinit var prefs: SharedPreferences
-    private lateinit var context: Context
 
     @Suppress("unused")
     private class FakeComposeIconViewModel(private val slot: String) {
@@ -41,22 +40,12 @@ class HideVpnIconHookTest {
     }
 
     @Suppress("unused")
-    private class FakeSystemStatusBarIconView(
-        context: Context,
-        private val slotValue: String?,
-        private val sbn: StatusBarNotification?,
-    ) : View(context) {
-        fun getSlot(): String? = slotValue
-        fun getNotification(): StatusBarNotification? = sbn
-    }
+    private class FakeFieldSlotViewModel(val slotName: String)
 
     @Suppress("unused")
-    private class FakeStatusBarIconController {
-        val calls = mutableListOf<Pair<String, Boolean>>()
-        fun setIconVisibility(slot: String, visible: Boolean) {
-            calls += slot to visible
-            HideVpnIconHook.recordControllerVpnVisibility(slot, visible)
-        }
+    private class VpnIconViewModel {
+        fun getVisible(): Boolean = true
+        fun getIcon(): Any = "native-vpn-icon"
     }
 
     @Before
@@ -66,7 +55,6 @@ class HideVpnIconHookTest {
         ProcessRuntime.resetForTest()
         HideVpnIconHook.resetForTest()
 
-        context = ApplicationProvider.getApplicationContext()
         module = mock(XposedModule::class.java)
         prefs = mock(SharedPreferences::class.java)
 
@@ -140,43 +128,13 @@ class HideVpnIconHookTest {
     }
 
     @Test
-    fun testInternalControllerSyncDoesNotPoisonLastSystemVpnVisibility() {
-        val controller = FakeStatusBarIconController()
-
-        // System reports native VPN icon became visible before hiding is activated.
-        HideVpnIconHook.recordControllerVpnVisibility("vpn", true)
-        assertEquals(true, HideVpnIconHook.lastSystemVpnVisibility)
-
-        HideVpnIconHook.isEnabled = true
-        HideVpnIconHook.syncVpnViaController(controller)
-
-        // Internal hide call must NOT overwrite lastSystemVpnVisibility to false.
-        assertEquals(listOf("vpn" to false), controller.calls)
-        assertEquals(true, HideVpnIconHook.lastSystemVpnVisibility)
-
-        // Disabling hide restores native VPN visibility using preserved state.
-        HideVpnIconHook.isEnabled = false
-        HideVpnIconHook.syncVpnViaController(controller)
-        assertEquals(listOf("vpn" to false, "vpn" to true), controller.calls)
-
-        // External non-sync visibility drop updates lastSystemVpnVisibility cleanly.
-        HideVpnIconHook.recordControllerVpnVisibility("vpn", false)
-        assertEquals(false, HideVpnIconHook.lastSystemVpnVisibility)
-    }
-
-    @Test
-    fun testLegacyCircuitFailureDoesNotTripComposeCircuits() {
-        val controllerHealth = FeatureHealthGuard.handleFor(HideVpnIconHook.CIRCUIT_LEGACY_CONTROLLER)
-        val legacyViewHealth = FeatureHealthGuard.handleFor(HideVpnIconHook.CIRCUIT_LEGACY_VIEW)
-
+    fun testComposeCircuitsAreIsolated() {
+        val listHealth = FeatureHealthGuard.handleFor(HideVpnIconHook.CIRCUIT_COMPOSE_LIST)
         repeat(FeatureHealthGuard.DEFAULT_FAILURE_THRESHOLD) { attempt ->
-            controllerHealth.recordFailure(IllegalStateException("controller fault $attempt"))
-            legacyViewHealth.recordFailure(IllegalStateException("legacy view fault $attempt"))
+            listHealth.recordFailure(IllegalStateException("list fault $attempt"))
         }
 
-        assertTrue(controllerHealth.isTripped)
-        assertTrue(legacyViewHealth.isTripped)
-        assertFalse(FeatureHealthGuard.isTripped(HideVpnIconHook.CIRCUIT_COMPOSE_LIST))
+        assertTrue(listHealth.isTripped)
         assertFalse(FeatureHealthGuard.isTripped(HideVpnIconHook.CIRCUIT_COMPOSE_VM))
     }
 
@@ -197,36 +155,51 @@ class HideVpnIconHookTest {
     }
 
     @Test
-    fun testAdGuardConflictNotificationWithVpnTextIsNeverMatched() {
-        val adGuardSbn = mock(StatusBarNotification::class.java)
-        whenever(adGuardSbn.packageName).thenReturn("com.adguard.android")
+    fun testVpnViewModelMatchingHandlesMethodsFieldsAndRejectsNonSystemSlots() {
+        assertTrue(HideVpnIconHook.isVpnSystemStatusIconViewModel(FakeComposeIconViewModel("vpn")))
+        assertTrue(HideVpnIconHook.isVpnSystemStatusIconViewModel(FakeFieldSlotViewModel("vpn_status")))
+        assertTrue(HideVpnIconHook.isVpnSystemStatusIconViewModel(VpnIconViewModel()))
+        assertFalse(HideVpnIconHook.isVpnSystemStatusIconViewModel(FakeComposeIconViewModel("adguard_vpn")))
+        assertFalse(HideVpnIconHook.isVpnSystemStatusIconViewModel(FakeComposeIconViewModel("wifi")))
+        assertFalse(HideVpnIconHook.isVpnSystemStatusIconViewModel(FakeFieldSlotViewModel("VPN notification")))
+        assertFalse(HideVpnIconHook.isVpnSystemStatusIconViewModel(null))
+    }
 
-        val adGuardNotificationView = FakeSystemStatusBarIconView(
-            context = context,
-            slotValue = "vpn",
-            sbn = adGuardSbn,
-        ).apply {
-            contentDescription = "AdGuard: Local VPN paused by Google VPN"
+    @Test
+    fun testVpnIconViewModelHookSuppressesWhenEnabledAndProceedsWhenDisabled() {
+        val hookers = mutableMapOf<String, XposedInterface.Hooker>()
+        val hookHandle = mock(XposedInterface.HookHandle::class.java)
+        whenever(module.hook(any())).thenAnswer { inv ->
+            val method = inv.arguments[0] as Method
+            val builder = mock(XposedInterface.HookBuilder::class.java)
+            whenever(builder.intercept(any())).thenAnswer { hookInv ->
+                hookers[method.name] = hookInv.arguments[0] as XposedInterface.Hooker
+                hookHandle
+            }
+            builder
+        }
+        val classLoader = mock(ClassLoader::class.java)
+        whenever(classLoader.loadClass(any())).thenAnswer { inv ->
+            if (inv.arguments[0] == "com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel") {
+                VpnIconViewModel::class.java
+            } else {
+                throw ClassNotFoundException(inv.arguments[0].toString())
+            }
         }
 
-        val pureSystemVpnView = FakeSystemStatusBarIconView(
-            context = context,
-            slotValue = "vpn",
-            sbn = null,
-        ).apply {
-            contentDescription = "VPN active"
-        }
+        HideVpnIconHook.onHook(HookContext(module, classLoader, IpcContract.SYSTEMUI_PACKAGE, isSystemServer = false))
 
-        val unrelatedStatusView = FakeSystemStatusBarIconView(
-            context = context,
-            slotValue = "wifi",
-            sbn = null,
-        ).apply {
-            contentDescription = "VPN tunnel ready"
-        }
+        val visibleChain = mock(XposedInterface.Chain::class.java)
+        whenever(visibleChain.proceed()).thenReturn(true)
+        val iconChain = mock(XposedInterface.Chain::class.java)
+        whenever(iconChain.proceed()).thenReturn("native-vpn-icon")
 
-        assertFalse(HideVpnIconHook.isStrictSystemVpnView(adGuardNotificationView))
-        assertFalse(HideVpnIconHook.isStrictSystemVpnView(unrelatedStatusView))
-        assertTrue(HideVpnIconHook.isStrictSystemVpnView(pureSystemVpnView))
+        HideVpnIconHook.isEnabled = true
+        assertEquals(false, hookers.getValue("getVisible").intercept(visibleChain))
+        assertNull(hookers.getValue("getIcon").intercept(iconChain))
+
+        HideVpnIconHook.isEnabled = false
+        assertEquals(true, hookers.getValue("getVisible").intercept(visibleChain))
+        assertEquals("native-vpn-icon", hookers.getValue("getIcon").intercept(iconChain))
     }
 }

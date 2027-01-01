@@ -13,7 +13,6 @@ sealed interface SettingsEvent {
     data class ToggleRingRotation(val enabled: Boolean) : SettingsEvent
     data class ChangeRingRadiusOffset(val offset: Float) : SettingsEvent
     data class ChangeRingStrokeWidth(val width: Float) : SettingsEvent
-    data object RefreshBatteryInfo : SettingsEvent
 
     data class ToggleUnrestrictedScreenshots(val enabled: Boolean) : SettingsEvent
     data class ToggleEasyUnlock(val enabled: Boolean) : SettingsEvent

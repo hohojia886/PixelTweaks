@@ -1,114 +1,119 @@
 package io.github.hohojia886.pixeltweaks.app.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import io.github.hohojia886.pixeltweaks.R
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsEvent
-import io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState
+import io.github.hohojia886.pixeltweaks.core.ui.BatteryData
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Battery Info diagnostics section displaying Root hardware battery metrics.
  *
- * Isolates frequently refreshing battery telemetry in its own composable scope so periodic polling
- * does not force recomposition of Status Bar sliders or unrelated settings categories.
+ * Collects [batteryDataFlow] strictly inside [BatteryDiagnosticsMetrics] so periodic 2-second
+ * polling never triggers recomposition of [SettingsScreen] or unrelated settings cards.
  *
- * @param uiState Current immutable [SettingsUiState].
+ * @param enableBatteryInfo Whether live battery diagnostics polling is enabled.
+ * @param batteryDataFlow Isolated [StateFlow] carrying live hardware [BatteryData] readings.
  * @param onEvent Event callback dispatching toggle changes.
  */
 @Composable
 internal fun BatteryDiagnosticsSection(
-    uiState: SettingsUiState,
+    enableBatteryInfo: Boolean,
+    batteryDataFlow: StateFlow<BatteryData>,
     onEvent: (SettingsEvent) -> Unit,
 ) {
-    CategoryHeader(stringResource(R.string.category_battery), Icons.Outlined.BatteryChargingFull)
+    CategoryHeader(stringResource(R.string.category_battery), AppIcons.BatteryChargingFull)
     SettingsCard {
         SwitchSettingItem(
             title = stringResource(R.string.enable_battery_info),
             summary = stringResource(R.string.enable_battery_info_summary),
-            checked = uiState.enableBatteryInfo,
+            checked = enableBatteryInfo,
             onCheckedChange = { onEvent(SettingsEvent.ToggleBatteryInfo(it)) },
         )
 
-        if (uiState.enableBatteryInfo) {
-            BatteryDiagnosticsMetrics(uiState)
+        if (enableBatteryInfo) {
+            BatteryDiagnosticsMetrics(batteryDataFlow)
         }
     }
 }
 
 @Composable
-private fun BatteryDiagnosticsMetrics(uiState: SettingsUiState) {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    BatteryMetricItem(stringResource(R.string.battery_status), uiState.batteryStatus, isColumnLayout = true)
+private fun BatteryDiagnosticsMetrics(batteryDataFlow: StateFlow<BatteryData>) {
+    val data by batteryDataFlow.collectAsState()
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val powerStr = stringResource(R.string.battery_power_format, uiState.batteryPowerWatts, uiState.batteryCurrentMa)
-    BatteryMetricItem(stringResource(R.string.battery_power_current), powerStr, isColumnLayout = true)
+    BatteryMetricItem(stringResource(R.string.battery_status), data.status)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val voltStr = if (uiState.batteryVoltageMv > 0) stringResource(R.string.battery_voltage_format, uiState.batteryVoltageMv / 1000.0f, uiState.batteryVoltageMv) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_voltage), voltStr, isColumnLayout = true)
+    val powerStr = stringResource(R.string.battery_power_format, data.powerWatts, data.currentMa)
+    BatteryMetricItem(stringResource(R.string.battery_power_current), powerStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val chargeStr = if (uiState.batteryCurrentChargeMah > 0) stringResource(R.string.battery_capacity_format, uiState.batteryCurrentChargeMah) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_current_stored), chargeStr, isColumnLayout = true)
+    val voltStr = if (data.voltageMv > 0) stringResource(R.string.battery_voltage_format, data.voltageMv / 1000.0f, data.voltageMv) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_voltage), voltStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val limitsStr = if (uiState.batteryMaxChargeVoltageMv > 0 && uiState.batteryMaxChargeCurrentMa > 0) {
-        stringResource(R.string.battery_max_limits_format, uiState.batteryMaxChargeVoltageMv, uiState.batteryMaxChargeCurrentMa)
+    val chargeStr = if (data.currentChargeMah > 0) stringResource(R.string.battery_capacity_format, data.currentChargeMah) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_current_stored), chargeStr)
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    val limitsStr = if (data.maxChargeVoltageMv > 0 && data.maxChargeCurrentMa > 0) {
+        stringResource(R.string.battery_max_limits_format, data.maxChargeVoltageMv, data.maxChargeCurrentMa)
     } else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_max_limits), limitsStr, isColumnLayout = true)
+    BatteryMetricItem(stringResource(R.string.battery_max_limits), limitsStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val cyclesStr = if (uiState.batteryCycles >= 0) stringResource(R.string.battery_cycles_format, uiState.batteryCycles) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_cycles), cyclesStr, isColumnLayout = true)
+    val cyclesStr = if (data.cycles >= 0) stringResource(R.string.battery_cycles_format, data.cycles) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_cycles), cyclesStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val ratedStr = if (uiState.batteryRated > 0) stringResource(R.string.battery_capacity_format, uiState.batteryRated) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_rated_capacity), ratedStr, isColumnLayout = true)
+    val ratedStr = if (data.ratedMah > 0) stringResource(R.string.battery_capacity_format, data.ratedMah) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_rated_capacity), ratedStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val estStr = if (uiState.batteryEstimated > 0) stringResource(R.string.battery_capacity_format, uiState.batteryEstimated) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_estimated_capacity), estStr, isColumnLayout = true)
+    val estStr = if (data.estMah > 0) stringResource(R.string.battery_capacity_format, data.estMah) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_estimated_capacity), estStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val calcHealthStr = if (uiState.batteryCalculatedHealth > 0) stringResource(R.string.battery_health_format, uiState.batteryCalculatedHealth) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_calculated_health), calcHealthStr, isColumnLayout = true)
+    val calcHealthStr = if (data.calculatedHealthCap > 0) stringResource(R.string.battery_health_format, data.calculatedHealthCap) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_calculated_health), calcHealthStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val healthCapStr = if (uiState.batteryHealthCapIndex > 0) stringResource(R.string.battery_health_format, uiState.batteryHealthCapIndex) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_health_capacity_index), healthCapStr, isColumnLayout = true)
+    val healthCapStr = if (data.healthCapIndex > 0) stringResource(R.string.battery_health_format, data.healthCapIndex) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_health_capacity_index), healthCapStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    BatteryMetricItem(stringResource(R.string.battery_overall_health), uiState.batteryOverallHealth, isColumnLayout = true)
+    BatteryMetricItem(stringResource(R.string.battery_overall_health), data.overallHealth)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val tempStr = if (!uiState.batteryTemp.isNaN()) stringResource(R.string.battery_temp_format, uiState.batteryTemp) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_temperature), tempStr, isColumnLayout = true)
+    val tempStr = if (!data.tempCelsius.isNaN()) stringResource(R.string.battery_temp_format, data.tempCelsius) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_temperature), tempStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val resAvgStr = if (uiState.batteryResistanceAvg > 0) stringResource(R.string.battery_milli_format, uiState.batteryResistanceAvg) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_resistance_avg), resAvgStr, isColumnLayout = true)
+    val resAvgStr = if (data.resAvgMilli > 0) stringResource(R.string.battery_milli_format, data.resAvgMilli) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_resistance_avg), resAvgStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val resNowStr = if (uiState.batteryResistanceNow > 0) stringResource(R.string.battery_milli_format, uiState.batteryResistanceNow) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_resistance_now), resNowStr, isColumnLayout = true)
+    val resNowStr = if (data.resNowMilli > 0) stringResource(R.string.battery_milli_format, data.resNowMilli) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_resistance_now), resNowStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val healthImpStr = if (uiState.batteryHealthImpIndex > 0) stringResource(R.string.battery_health_format, uiState.batteryHealthImpIndex) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_health_impedance_index), healthImpStr, isColumnLayout = true)
+    val healthImpStr = if (data.healthImpIndex > 0) stringResource(R.string.battery_health_format, data.healthImpIndex) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_health_impedance_index), healthImpStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    BatteryMetricItem(stringResource(R.string.battery_serial_number), uiState.batterySerialNumber, isColumnLayout = true)
+    BatteryMetricItem(stringResource(R.string.battery_serial_number), data.serialNumber)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val ageStr = if (uiState.batteryFirstUsage != "N/A") stringResource(R.string.battery_first_usage_age_format, uiState.batteryFirstUsage, uiState.batteryAge) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_first_usage), ageStr, isColumnLayout = true)
+    val ageStr = if (data.firstUsageDate != "N/A") stringResource(R.string.battery_first_usage_age_format, data.firstUsageDate, data.batteryAge) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_first_usage), ageStr)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val aafvStr = if (uiState.batteryAafvOffset >= 0) stringResource(R.string.battery_aafv_format, uiState.batteryAafvOffset) else stringResource(R.string.battery_unknown)
-    BatteryMetricItem(stringResource(R.string.battery_aafv_offset), aafvStr, isColumnLayout = true)
+    val aafvStr = if (data.aafvMilli >= 0) stringResource(R.string.battery_aafv_format, data.aafvMilli) else stringResource(R.string.battery_unknown)
+    BatteryMetricItem(stringResource(R.string.battery_aafv_offset), aafvStr)
 }

@@ -84,4 +84,28 @@ class BootReceiverTest {
         assertFalse(cePrefs.getBoolean(PreferenceKeys.BYPASS_SIGNATURE, true))
         assertTrue(cePrefs.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, false))
     }
+
+    @Test
+    fun testDelayedBootCompletedInSameBootPreservesActiveBypassAndNextBootResetsIt() {
+        val deContext = baseContext.createDeviceProtectedStorageContext()
+        val dePrefs = deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        android.provider.Settings.Global.putInt(baseContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 7)
+
+        val receiver = BootReceiver()
+        receiver.onReceive(baseContext, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+
+        // User activates allow_downgrade after unlocking in boot 7.
+        val repo = SettingsRepository.getInstance(baseContext)
+        repo.savePreference(PreferenceKeys.ALLOW_DOWNGRADE, true)
+        assertTrue(dePrefs.getBoolean(PreferenceKeys.ALLOW_DOWNGRADE, false))
+
+        // Delayed ACTION_BOOT_COMPLETED for boot 7 must NOT clear active bypass.
+        receiver.onReceive(baseContext, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(dePrefs.getBoolean(PreferenceKeys.ALLOW_DOWNGRADE, false))
+
+        // Next boot (boot_count = 8) resets transient bypasses cleanly.
+        android.provider.Settings.Global.putInt(baseContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 8)
+        receiver.onReceive(baseContext, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertFalse(dePrefs.getBoolean(PreferenceKeys.ALLOW_DOWNGRADE, true))
+    }
 }

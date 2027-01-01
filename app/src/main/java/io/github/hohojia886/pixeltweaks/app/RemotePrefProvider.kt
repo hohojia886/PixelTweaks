@@ -32,14 +32,12 @@ class RemotePrefProvider : ContentProvider() {
 
         private val ALLOWED_EXTERNAL_WRITE_KEYS = setOf(
             PreferenceKeys.EXPECTED_PASS_LEN,
-            PreferenceKeys.IS_FIRST_UNLOCK_DONE,
         )
 
         /** Validates external non-module writes against the strict key and type/range policy. */
         internal fun isValidExternalWrite(key: String, value: Any?): Boolean {
             return when (key) {
                 PreferenceKeys.EXPECTED_PASS_LEN -> value is Int && value in 4..16
-                PreferenceKeys.IS_FIRST_UNLOCK_DONE -> value is Boolean
                 else -> false
             }
         }
