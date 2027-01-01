@@ -194,6 +194,10 @@ object ModuleSettings {
                 val extras = intent.extras ?: return
                 synchronized(stateLock) {
                     val incomingRev = intent.getFlexibleLongExtra(PreferenceKeys.PREFS_REVISION, 0L)
+                    if (incomingRev > 0L && incomingRev < currentRevision) {
+                        Logger.d(TAG, "Sync", "Ignoring stale SETTINGS_SYNC (incomingRev=$incomingRev < currentRev=$currentRevision)")
+                        return
+                    }
                     extras.keySet().forEach { key ->
                         val normalized = normalizeForKey(key, extras.get(key)) ?: return@forEach
                         if (values[key] != normalized) {
@@ -219,6 +223,10 @@ object ModuleSettings {
 
                 synchronized(stateLock) {
                     val incomingRev = intent.getFlexibleLongExtra(PreferenceKeys.PREFS_REVISION, 0L)
+                    if (incomingRev > 0L && incomingRev < currentRevision) {
+                        Logger.d(TAG, "Sync", "Ignoring stale SETTING_CHANGED [$key] (incomingRev=$incomingRev < currentRev=$currentRevision)")
+                        return
+                    }
                     if (incomingRev > currentRevision) {
                         currentRevision = incomingRev
                     }

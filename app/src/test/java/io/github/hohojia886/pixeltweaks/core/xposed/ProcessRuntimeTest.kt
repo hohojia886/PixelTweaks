@@ -114,9 +114,84 @@ class ProcessRuntimeTest {
 
         assertTrue(ModuleSettings.isDeReconciled)
         assertTrue(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON))
+        assertEquals(0, ProcessRuntime.pendingRetryFutureCountForTest)
 
         ProcessRuntime.resetForTest()
         assertEquals(listOf(1500L, 5000L, 12000L), ProcessRuntime.deRetryDelaysMs)
         kotlin.test.assertNull(ProcessRuntime.currentContext)
+    }
+
+    @Test
+    fun testThirdPartyPackageSkipsDeReconciliationAndStillFiresCallbacks() {
+        ProcessRuntime.deRetryDelaysMs = listOf(5000L, 10000L)
+        val thirdPartyContext = object : android.content.ContextWrapper(appContext) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.example.thirdparty"
+        }
+
+        var callbackFired = false
+        ProcessRuntime.onContextReady { ctx ->
+            callbackFired = true
+            assertEquals("com.example.thirdparty", ctx.packageName)
+        }
+
+        ProcessRuntime.notifyContextAvailable(thirdPartyContext)
+
+        assertTrue(callbackFired)
+        kotlin.test.assertFalse(ModuleSettings.isDeReconciled)
+        kotlin.test.assertFalse(ProcessRuntime.isDeRetryScheduledForTest)
+        assertEquals(0, ProcessRuntime.pendingRetryFutureCountForTest)
+    }
+
+    @Test
+    fun testOnContextReadyBeforeAndAfterBindRunsEachCallbackOnce() {
+        Robolectric.setupContentProvider(RemotePrefProvider::class.java, IpcContract.PROVIDER_AUTHORITY)
+        appContext.createDeviceProtectedStorageContext()
+            .getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+                putLong(PreferenceKeys.PREFS_REVISION, 55L)
+            }
+
+        var beforeCount = 0
+        var afterCount = 0
+        var observedBefore = false
+        var observedAfter = false
+
+        ProcessRuntime.onContextReady {
+            beforeCount++
+            observedBefore = ModuleSettings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON)
+        }
+
+        ProcessRuntime.notifyContextAvailable(appContext)
+
+        ProcessRuntime.onContextReady {
+            afterCount++
+            observedAfter = ModuleSettings.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON)
+        }
+
+        assertEquals(1, beforeCount)
+        assertEquals(1, afterCount)
+        assertTrue(observedBefore)
+        assertTrue(observedAfter)
+    }
+
+    @Test
+    fun testSystemUiFailedDeReconciliationEnsuresEventHubRegistered() {
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
+        ProcessRuntime.deRetryDelaysMs = listOf(5000L)
+        val sysUiContext = object : android.content.ContextWrapper(appContext) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = IpcContract.SYSTEMUI_PACKAGE
+        }
+
+        ProcessRuntime.notifyContextAvailable(sysUiContext)
+
+        val receivers = shadowOf(appContext as Application).registeredReceivers
+        assertTrue(
+            receivers.any { it.intentFilter.hasAction(android.content.Intent.ACTION_USER_PRESENT) },
+            "Expected SystemUiEventHub receiver to be registered with ACTION_USER_PRESENT",
+        )
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
     }
 }

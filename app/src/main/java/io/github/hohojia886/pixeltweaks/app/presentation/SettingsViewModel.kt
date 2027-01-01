@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 
 /**
  * ViewModel managing [SettingsUiState] via Unidirectional Data Flow (UDF).
@@ -351,7 +351,7 @@ class SettingsViewModel(
     }
 
     private suspend fun fetchBatteryData() {
-        val data = withContext(Dispatchers.IO) {
+        val data = runInterruptible(Dispatchers.IO) {
             BatteryUtils.fetchBatteryInfoWithRoot()
         }
         _uiState.update {

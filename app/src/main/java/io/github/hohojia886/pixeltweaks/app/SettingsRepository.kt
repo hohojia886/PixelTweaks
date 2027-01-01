@@ -40,8 +40,11 @@ class SettingsRepository internal constructor(
     init {
         if (registerServiceHook) {
             XposedServiceHolder.onServiceBound { service ->
-                syncRemotePrefs(service)
-                BroadcastSender.syncAllSettings(context, dePrefs)
+                val snapshot = synchronized(writeLock) {
+                    syncRemotePrefs(service)
+                    HashMap(dePrefs.all)
+                }
+                BroadcastSender.syncAllSettings(context, snapshot)
             }
         }
         initDefaultsIfNeeded()
@@ -60,7 +63,9 @@ class SettingsRepository internal constructor(
                 val remotePrefs = activeService.getRemotePreferences(IpcContract.PREF_NAME)
                 val edit = remotePrefs.edit()
                 dePrefs.all.forEach { (k, v) ->
-                    writeIntoEditor(edit, k, v)
+                    if (k != DE_PROVISIONAL_SEED_KEY && k != LEGACY_QS_DATA_FIX_KEY) {
+                        writeIntoEditor(edit, k, v)
+                    }
                 }
                 if (!dePrefs.contains(PreferenceKeys.PREFS_REVISION)) {
                     val rev = nextRevision()
@@ -80,75 +85,154 @@ class SettingsRepository internal constructor(
      * Safe to invoke during Direct Boot (no-ops cleanly while user storage remains locked).
      */
     fun reconcileCeStorageIfUnlocked() {
-        synchronized(writeLock) {
-            if (ceReconciledAfterUnlock) return
-            val ce = getCePrefsOrNull() ?: return
-
-            if (!ce.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC) &&
-                !dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)
-            ) {
-                savePreferences(PreferenceDefaults.SEED_DEFAULTS)
-                ceReconciledAfterUnlock = true
-                syncAll()
-                return
-            }
-
-            val deMissing = linkedMapOf<String, Any>()
-            val ceMissing = linkedMapOf<String, Any>()
-
-            ce.all.forEach { (k, v) ->
-                if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !dePrefs.contains(k)) {
-                    deMissing[k] = v
-                }
-            }
-            dePrefs.all.forEach { (k, v) ->
-                if (v != null && k != LEGACY_QS_DATA_FIX_KEY && !ce.contains(k)) {
-                    ceMissing[k] = v
-                }
-            }
-
-            val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
-            val ceRev = ce.getLong(PreferenceKeys.PREFS_REVISION, 0L)
-            val hasBothRevisions = dePrefs.contains(PreferenceKeys.PREFS_REVISION) &&
-                ce.contains(PreferenceKeys.PREFS_REVISION)
-            val effectiveRev = if (hasBothRevisions) maxOf(deRev, ceRev) else nextRevision()
-            val deNewerThanCe = deRev > ceRev
-
-            if (deMissing.isNotEmpty() ||
-                deRev != effectiveRev ||
-                !dePrefs.contains(PreferenceKeys.PREFS_REVISION) ||
-                dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)
-            ) {
-                dePrefs.edit(commit = true) {
-                    deMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
-                    remove(LEGACY_QS_DATA_FIX_KEY)
-                    putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
-                }
-            }
-
-            if (ceMissing.isNotEmpty() ||
-                deNewerThanCe ||
-                ceRev != effectiveRev ||
-                !ce.contains(PreferenceKeys.PREFS_REVISION) ||
-                ce.contains(LEGACY_QS_DATA_FIX_KEY)
-            ) {
-                ce.edit(commit = true) {
-                    if (deNewerThanCe) {
-                        dePrefs.all.forEach { (k, v) ->
-                            if (v != null && k != LEGACY_QS_DATA_FIX_KEY) {
-                                writeIntoEditor(this, k, v)
-                            }
-                        }
-                    } else {
-                        ceMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
-                    }
-                    remove(LEGACY_QS_DATA_FIX_KEY)
-                    putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
-                }
-            }
-
-            ceReconciledAfterUnlock = true
+        val shouldSync = synchronized(writeLock) {
+            reconcileCeStorageLocked()
         }
+        if (shouldSync) {
+            syncAll()
+        }
+    }
+
+    private fun reconcileCeStorageLocked(): Boolean {
+        if (ceReconciledAfterUnlock) return false
+        val ce = getCePrefsOrNull() ?: return false
+
+        val isProvisionalDeSeed = dePrefs.getBoolean(DE_PROVISIONAL_SEED_KEY, false)
+        val ceHasUserPrefs = ce.all.keys.any { k ->
+            k != LEGACY_QS_DATA_FIX_KEY &&
+                k != PreferenceKeys.PREFS_REVISION &&
+                k != DE_PROVISIONAL_SEED_KEY
+        }
+
+        if (!ceHasUserPrefs && !dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)) {
+            savePreferences(PreferenceDefaults.SEED_DEFAULTS)
+            ceReconciledAfterUnlock = true
+            return true
+        }
+
+        if (isProvisionalDeSeed && ceHasUserPrefs) {
+            // Preserve pre-existing CE settings when DE was only provisionally seeded during Direct Boot.
+            val effectiveRev = nextRevision()
+            val ceAll = ce.all.filterKeys { k ->
+                k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY
+            }
+            val ceMissing = dePrefs.all.filter { (k, v) ->
+                v != null &&
+                    k != LEGACY_QS_DATA_FIX_KEY &&
+                    k != DE_PROVISIONAL_SEED_KEY &&
+                    k != PreferenceKeys.PREFS_REVISION &&
+                    !ce.contains(k)
+            }
+
+            dePrefs.edit(commit = true) {
+                ceAll.forEach { (k, v) -> if (v != null) writeIntoEditor(this, k, v) }
+                remove(DE_PROVISIONAL_SEED_KEY)
+                remove(LEGACY_QS_DATA_FIX_KEY)
+                putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+            ce.edit(commit = true) {
+                ceMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                remove(LEGACY_QS_DATA_FIX_KEY)
+                putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+            ceReconciledAfterUnlock = true
+            return true
+        }
+
+        if (isProvisionalDeSeed) {
+            val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+            val effectiveRev = if (deRev > 0L) deRev else nextRevision()
+            val deSnapshot = dePrefs.all.filter { (k, v) ->
+                v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY
+            }
+
+            dePrefs.edit(commit = true) {
+                remove(DE_PROVISIONAL_SEED_KEY)
+                remove(LEGACY_QS_DATA_FIX_KEY)
+                if (deRev <= 0L) putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+            ce.edit(commit = true) {
+                deSnapshot.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+            ceReconciledAfterUnlock = true
+            return false
+        }
+
+        val deMissing = linkedMapOf<String, Any>()
+        val ceMissing = linkedMapOf<String, Any>()
+
+        ce.all.forEach { (k, v) ->
+            if (v != null &&
+                k != LEGACY_QS_DATA_FIX_KEY &&
+                k != DE_PROVISIONAL_SEED_KEY &&
+                !dePrefs.contains(k)
+            ) {
+                deMissing[k] = v
+            }
+        }
+        dePrefs.all.forEach { (k, v) ->
+            if (v != null &&
+                k != LEGACY_QS_DATA_FIX_KEY &&
+                k != DE_PROVISIONAL_SEED_KEY &&
+                !ce.contains(k)
+            ) {
+                ceMissing[k] = v
+            }
+        }
+
+        val deRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+        val ceRev = ce.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+        val hasBothRevisions = dePrefs.contains(PreferenceKeys.PREFS_REVISION) &&
+            ce.contains(PreferenceKeys.PREFS_REVISION)
+        val effectiveRev = if (hasBothRevisions) maxOf(deRev, ceRev) else nextRevision()
+        val deNewerThanCe = deRev > ceRev
+        val ceNewerThanDe = ceRev > deRev
+
+        if (deMissing.isNotEmpty() ||
+            ceNewerThanDe ||
+            deRev != effectiveRev ||
+            !dePrefs.contains(PreferenceKeys.PREFS_REVISION) ||
+            dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)
+        ) {
+            dePrefs.edit(commit = true) {
+                if (ceNewerThanDe) {
+                    ce.all.forEach { (k, v) ->
+                        if (v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY) {
+                            writeIntoEditor(this, k, v)
+                        }
+                    }
+                } else {
+                    deMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                }
+                remove(LEGACY_QS_DATA_FIX_KEY)
+                putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+        }
+
+        if (ceMissing.isNotEmpty() ||
+            deNewerThanCe ||
+            ceRev != effectiveRev ||
+            !ce.contains(PreferenceKeys.PREFS_REVISION) ||
+            ce.contains(LEGACY_QS_DATA_FIX_KEY)
+        ) {
+            ce.edit(commit = true) {
+                if (deNewerThanCe) {
+                    dePrefs.all.forEach { (k, v) ->
+                        if (v != null && k != LEGACY_QS_DATA_FIX_KEY && k != DE_PROVISIONAL_SEED_KEY) {
+                            writeIntoEditor(this, k, v)
+                        }
+                    }
+                } else {
+                    ceMissing.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                }
+                remove(LEGACY_QS_DATA_FIX_KEY)
+                putLong(PreferenceKeys.PREFS_REVISION, effectiveRev)
+            }
+        }
+
+        ceReconciledAfterUnlock = true
+        return ceNewerThanDe
     }
 
     /**
@@ -266,8 +350,11 @@ class SettingsRepository internal constructor(
      * and ensures `RemotePreferences` matches DE if [XposedService] is connected.
      */
     fun syncAll() {
-        syncRemotePrefs()
-        BroadcastSender.syncAllSettings(context, dePrefs)
+        val snapshot = synchronized(writeLock) {
+            syncRemotePrefs()
+            HashMap(dePrefs.all)
+        }
+        BroadcastSender.syncAllSettings(context, snapshot)
     }
 
     /**
@@ -314,9 +401,15 @@ class SettingsRepository internal constructor(
         synchronized(writeLock) {
             val ce = getCePrefsOrNull()
             if (ce == null) {
-                // Direct Boot (locked): never touch CE storage; seed/normalize DE storage only.
+                // Direct Boot (locked): never touch CE storage; provisionally seed DE only so unlock can preserve CE.
                 if (!dePrefs.contains(PreferenceKeys.ENABLE_NETWORK_TRAFFIC)) {
-                    savePreferences(PreferenceDefaults.SEED_DEFAULTS)
+                    val rev = nextRevision()
+                    dePrefs.edit(commit = true) {
+                        PreferenceDefaults.SEED_DEFAULTS.forEach { (k, v) -> writeIntoEditor(this, k, v) }
+                        putBoolean(DE_PROVISIONAL_SEED_KEY, true)
+                        putLong(PreferenceKeys.PREFS_REVISION, rev)
+                    }
+                    syncRemotePrefs()
                 } else {
                     val needsRevision = !dePrefs.contains(PreferenceKeys.PREFS_REVISION)
                     if (needsRevision || dePrefs.contains(LEGACY_QS_DATA_FIX_KEY)) {
@@ -327,13 +420,11 @@ class SettingsRepository internal constructor(
                         }
                     }
                 }
-                syncAll()
-                return
+            } else {
+                reconcileCeStorageLocked()
             }
-
-            reconcileCeStorageIfUnlocked()
-            syncAll()
         }
+        syncAll()
     }
 
     private fun isUserUnlocked(): Boolean {
@@ -375,6 +466,7 @@ class SettingsRepository internal constructor(
     companion object {
         private const val TAG = "Ipc"
         private const val LEGACY_QS_DATA_FIX_KEY = "enable_qs_data_fix"
+        internal const val DE_PROVISIONAL_SEED_KEY = "_de_provisional_seed"
 
         @Volatile private var instance: SettingsRepository? = null
 

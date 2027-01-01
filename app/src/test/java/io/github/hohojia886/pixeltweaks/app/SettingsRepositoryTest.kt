@@ -133,4 +133,75 @@ class SettingsRepositoryTest {
         assertTrue(cePrefs.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false))
         assertTrue(cePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L) > 0L)
     }
+
+    @Test
+    fun testDirectBootProvisionalSeedPreservesPreExistingCeSettingsAfterUnlock() {
+        SettingsRepository.resetForTest()
+        val deContext = context.createDeviceProtectedStorageContext()
+        val dePrefs = deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        val cePrefs = context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        dePrefs.edit(commit = true) { clear() }
+        cePrefs.edit(commit = true) {
+            clear()
+            putBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, false)
+            putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+            putLong(PreferenceKeys.PREFS_REVISION, 500L)
+        }
+
+        val um = context.getSystemService(UserManager::class.java)!!
+        shadowOf(um).setUserUnlocked(false)
+        val lockedCeGuardContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun createDeviceProtectedStorageContext(): Context = deContext
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+                if (!um.isUserUnlocked) {
+                    throw IllegalStateException("CE storage locked")
+                }
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+
+        val lockedRepo = SettingsRepository.getInstance(lockedCeGuardContext)
+        assertTrue(dePrefs.getBoolean(SettingsRepository.DE_PROVISIONAL_SEED_KEY, false))
+        lockedRepo.resetTransientSecurityOnBoot()
+        val provisionalRev = dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L)
+
+        shadowOf(um).setUserUnlocked(true)
+        lockedRepo.reconcileCeStorageIfUnlocked()
+
+        assertFalse(dePrefs.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, true))
+        assertTrue(dePrefs.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false))
+        assertFalse(dePrefs.contains(SettingsRepository.DE_PROVISIONAL_SEED_KEY))
+        assertFalse(cePrefs.getBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, true))
+        assertTrue(cePrefs.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false))
+        assertTrue(dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L) > provisionalRev)
+        assertEquals(
+            dePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L),
+            cePrefs.getLong(PreferenceKeys.PREFS_REVISION, 0L),
+        )
+    }
+
+    @Test
+    fun testSteadyStateReconcileCopiesNewerCeValuesToDe() {
+        SettingsRepository.resetForTest()
+        val deContext = context.createDeviceProtectedStorageContext()
+        val dePrefs = deContext.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        val cePrefs = context.getSharedPreferences(IpcContract.PREF_NAME, Context.MODE_PRIVATE)
+        dePrefs.edit(commit = true) {
+            clear()
+            putBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, true)
+            putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false)
+            putLong(PreferenceKeys.PREFS_REVISION, 100L)
+        }
+        cePrefs.edit(commit = true) {
+            clear()
+            putBoolean(PreferenceKeys.ENABLE_NETWORK_TRAFFIC, true)
+            putBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, true)
+            putLong(PreferenceKeys.PREFS_REVISION, 200L)
+        }
+
+        val repo = SettingsRepository.getInstance(context)
+        assertTrue(dePrefs.getBoolean(PreferenceKeys.ENABLE_HIDE_VPN_ICON, false))
+        assertEquals(200L, repo.currentRevision())
+    }
 }

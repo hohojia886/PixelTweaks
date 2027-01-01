@@ -311,14 +311,16 @@ internal class BatteryPercentViewInjector(
      * @param color Effective ARGB text color.
      */
     fun updatePercentTextColors(color: Int) {
-        synchronized(trackedPercentTextViews) {
-            val iterator = trackedPercentTextViews.iterator()
-            while (iterator.hasNext()) {
-                val tv = iterator.next().get()
-                if (tv != null) {
-                    tv.setTextColor(color)
-                } else {
-                    iterator.remove()
+        runOnMainThread {
+            synchronized(trackedPercentTextViews) {
+                val iterator = trackedPercentTextViews.iterator()
+                while (iterator.hasNext()) {
+                    val tv = iterator.next().get()
+                    if (tv != null) {
+                        tv.setTextColor(color)
+                    } else {
+                        iterator.remove()
+                    }
                 }
             }
         }

@@ -78,6 +78,9 @@ object NetworkTrafficHook : FeatureHook {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var workerHandler: Handler? = null
     @Volatile private var isPolling = false
+    @Volatile private var forceNextUiUpdate = false
+    @Volatile private var lastMeasuredRxSpeed = 0L
+    @Volatile private var lastMeasuredTxSpeed = 0L
 
     private val isHooked = AtomicBoolean(false)
     private val monitorsRegistered = AtomicBoolean(false)
@@ -101,6 +104,11 @@ object NetworkTrafficHook : FeatureHook {
         evaluatePollingState()
     }
 
+    private val resetAndScheduleTask = Runnable {
+        poller.reset()
+        scheduleNextPoll()
+    }
+
     private val poller = object : Runnable {
         private var lastRxBytes = -1L
         private var lastTxBytes = -1L
@@ -117,6 +125,9 @@ object NetworkTrafficHook : FeatureHook {
             lastTime = SystemClock.elapsedRealtime()
             lastRxSpeed = -1L
             lastTxSpeed = -1L
+            lastMeasuredRxSpeed = 0L
+            lastMeasuredTxSpeed = 0L
+            forceNextUiUpdate = true
         }
 
         override fun run() {
@@ -146,7 +157,7 @@ object NetworkTrafficHook : FeatureHook {
                 lastRxBytes = -1L
                 lastTxBytes = -1L
                 lastTime = now
-                workerHandler?.postDelayed(this, updateInterval)
+                scheduleNextPoll()
                 return
             }
 
@@ -154,34 +165,31 @@ object NetworkTrafficHook : FeatureHook {
                 lastRxBytes = newRx
                 lastTxBytes = newTx
                 lastTime = now
-                workerHandler?.postDelayed(this, updateInterval)
+                scheduleNextPoll()
                 return
             }
 
-            val deltaTimeMs = (now - lastTime).coerceAtLeast(1L)
-            val rxSpeed = (((newRx - lastRxBytes) * 1000L) / deltaTimeMs).coerceAtLeast(0L)
-            val txSpeed = (((newTx - lastTxBytes) * 1000L) / deltaTimeMs).coerceAtLeast(0L)
+            val deltaTimeMs = now - lastTime
+            val rxSpeed = computeBytesPerSecond(newRx - lastRxBytes, deltaTimeMs)
+            val txSpeed = computeBytesPerSecond(newTx - lastTxBytes, deltaTimeMs)
+            if (rxSpeed == null || txSpeed == null) {
+                scheduleNextPoll()
+                return
+            }
 
             lastRxBytes = newRx
             lastTxBytes = newTx
             lastTime = now
+            lastMeasuredRxSpeed = rxSpeed
+            lastMeasuredTxSpeed = txSpeed
 
-            if ((rxSpeed != lastRxSpeed) || (txSpeed != lastTxSpeed)) {
+            if (forceNextUiUpdate || rxSpeed != lastRxSpeed || txSpeed != lastTxSpeed) {
+                forceNextUiUpdate = false
                 lastRxSpeed = rxSpeed
                 lastTxSpeed = txSpeed
-
-                uiHandler.post {
-                    iterateViews { view ->
-                        if ((autoHideThreshold > 0) && (rxSpeed < autoHideThreshold) && (txSpeed < autoHideThreshold)) {
-                            if (view.visibility != View.GONE) view.visibility = View.GONE
-                        } else if (shouldPoll()) {
-                            if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
-                            view.setSpeeds(txSpeed, rxSpeed)
-                        }
-                    }
-                }
+                uiHandler.post { applyVisibilityForSpeeds(rxSpeed, txSpeed) }
             }
-            workerHandler?.postDelayed(this, updateInterval)
+            scheduleNextPoll()
         }
     }
 
@@ -202,7 +210,11 @@ object NetworkTrafficHook : FeatureHook {
             applySettingsSnapshot(ctx.settings)
             Logger.i(TAG, "Sync", "Traffic updated: enabled=$isEnabled, interval=${updateInterval / 1000}s, font=${fontSizeSp}sp, thresh=${autoHideThreshold / 1024}KB")
             if (PreferenceKeys.NETWORK_TRAFFIC_INTERVAL in event.changedKeys) {
-                workerHandler?.post { poller.reset() }
+                reschedulePollingIfActive()
+            }
+            if (PreferenceKeys.NETWORK_TRAFFIC_THRESHOLD in event.changedKeys) {
+                forceNextUiUpdate = true
+                uiHandler.post { applyVisibilityForSpeeds(lastMeasuredRxSpeed, lastMeasuredTxSpeed) }
             }
             if (PreferenceKeys.NETWORK_TRAFFIC_FONT_SIZE in event.changedKeys) {
                 uiHandler.post { iterateViews { it.updateFontSize(fontSizeSp) } }
@@ -248,8 +260,31 @@ object NetworkTrafficHook : FeatureHook {
     /** Returns `true` only when the feature is enabled, display is interactive, unlocked, and online. */
     internal fun shouldPoll(): Boolean = isEnabled && isScreenOn && hasActiveNetwork && !isPausedForKeyguard
 
+    /** Computes bytes/sec or returns `null` when elapsed time or byte delta is non-positive/invalid. */
+    internal fun computeBytesPerSecond(deltaBytes: Long, deltaTimeMs: Long): Long? {
+        if (deltaBytes < 0L || deltaTimeMs <= 0L) return null
+        return ((deltaBytes * 1000L) / deltaTimeMs).coerceAtLeast(0L)
+    }
+
     /** Formats a raw byte-per-second throughput into compact `B`, `K`, `M`, or `G` display tokens. */
     internal fun formatSpeedForTest(bytesPerSec: Long): String = formatSpeed(bytesPerSec)
+
+    /** Seeds measured speeds for deterministic threshold-refresh unit tests. */
+    internal fun setMeasuredSpeedsForTest(rx: Long, tx: Long) {
+        lastMeasuredRxSpeed = rx
+        lastMeasuredTxSpeed = tx
+    }
+
+    /** Creates and registers a [TrafficView] for deterministic visibility unit tests. */
+    internal fun attachTrafficViewForTest(context: Context): View {
+        val view = TrafficView(context).apply {
+            visibility = if (shouldPoll()) View.VISIBLE else View.GONE
+        }
+        synchronized(trafficViews) {
+            trafficViews.add(WeakReference(view))
+        }
+        return view
+    }
 
     /** Updates volatile fields directly from [settings]. Exposed for unit tests. */
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
@@ -286,6 +321,9 @@ object NetworkTrafficHook : FeatureHook {
         hasActiveNetwork = true
         isPausedForKeyguard = false
         currentTint = Color.WHITE
+        forceNextUiUpdate = false
+        lastMeasuredRxSpeed = 0L
+        lastMeasuredTxSpeed = 0L
         cachedStartSideContentId = 0
         cachedStartSideExceptHeadsUpId = 0
         resourceIdsCached = false
@@ -381,15 +419,47 @@ object NetworkTrafficHook : FeatureHook {
             thread.start()
             workerHandler = Handler(thread.looper)
         }
+        val handler = workerHandler ?: return
+        handler.removeCallbacks(resetAndScheduleTask)
+        handler.removeCallbacks(poller)
         isPolling = true
-        workerHandler?.post { poller.reset() }
-        workerHandler?.post(poller)
+        handler.post(resetAndScheduleTask)
     }
 
     @Synchronized
     private fun stopPolling() {
         isPolling = false
+        workerHandler?.removeCallbacks(resetAndScheduleTask)
         workerHandler?.removeCallbacks(poller)
+    }
+
+    @Synchronized
+    private fun scheduleNextPoll() {
+        val handler = workerHandler ?: return
+        handler.removeCallbacks(poller)
+        if (isPolling && shouldPoll()) {
+            handler.postDelayed(poller, updateInterval)
+        }
+    }
+
+    @Synchronized
+    private fun reschedulePollingIfActive() {
+        if (!isPolling || !shouldPoll()) return
+        val handler = workerHandler ?: return
+        handler.removeCallbacks(resetAndScheduleTask)
+        handler.removeCallbacks(poller)
+        handler.post(resetAndScheduleTask)
+    }
+
+    private fun applyVisibilityForSpeeds(rxSpeed: Long, txSpeed: Long) {
+        iterateViews { view ->
+            if (!shouldPoll() || (autoHideThreshold > 0 && rxSpeed < autoHideThreshold && txSpeed < autoHideThreshold)) {
+                if (view.visibility != View.GONE) view.visibility = View.GONE
+            } else {
+                if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
+                view.setSpeeds(txSpeed, rxSpeed)
+            }
+        }
     }
 
     internal fun evaluatePollingState() {

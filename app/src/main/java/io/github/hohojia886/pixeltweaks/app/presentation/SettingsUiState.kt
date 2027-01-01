@@ -37,7 +37,7 @@ data class SettingsUiState(
     val batteryCalculatedHealth: Int = -1,
     val batteryHealthCapIndex: Int = -1,
     val batteryOverallHealth: String = "N/A",
-    val batteryTemp: Float = -1f,
+    val batteryTemp: Float = Float.NaN,
     val batteryResistanceAvg: Float = -1f,
     val batteryResistanceNow: Float = -1f,
     val batteryHealthImpIndex: Int = -1,

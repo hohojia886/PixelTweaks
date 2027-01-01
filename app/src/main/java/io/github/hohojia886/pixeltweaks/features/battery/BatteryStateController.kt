@@ -3,6 +3,7 @@ package io.github.hohojia886.pixeltweaks.features.battery
 import android.content.Context
 import android.graphics.Color
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import io.github.hohojia886.pixeltweaks.core.system.SystemBatteryState
 import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
@@ -51,10 +52,12 @@ internal class BatteryStateController(
     internal val isPulsingForTest: Boolean
         get() = pulseRunning
 
+    private val syncPulseRunnable = Runnable { syncAnimationStateOnMain() }
+
     private val pulseRunnable = object : Runnable {
         override fun run() {
             if (!shouldAnimatePulse()) {
-                stopPulseAnimation()
+                syncAnimationStateOnMain()
                 return
             }
             val now = SystemClock.uptimeMillis()
@@ -124,13 +127,15 @@ internal class BatteryStateController(
 
     /**
      * Synchronizes the charging rainbow pulse pacer against current feature enablement,
-     * charging state, and screen power state.
+     * charging state, and screen power state. Confines state mutation to [mainHandler]'s looper.
      */
     internal fun syncAnimationState() {
-        if (shouldAnimatePulse()) {
-            startPulseAnimation()
+        if (Looper.myLooper() == mainHandler.looper) {
+            mainHandler.removeCallbacks(syncPulseRunnable)
+            syncAnimationStateOnMain()
         } else {
-            stopPulseAnimation()
+            mainHandler.removeCallbacks(syncPulseRunnable)
+            mainHandler.post(syncPulseRunnable)
         }
     }
 
@@ -141,6 +146,7 @@ internal class BatteryStateController(
         SystemUiEventHub.removePowerSaveListener(powerSaveListener)
         receiverRegistered.set(false)
         pulseRunning = false
+        mainHandler.removeCallbacks(syncPulseRunnable)
         mainHandler.removeCallbacks(pulseRunnable)
         currentLevel = 100
         currentPercentText = ""
@@ -152,39 +158,40 @@ internal class BatteryStateController(
     }
 
     internal fun handleBatteryState(state: SystemBatteryState, forcePulseSync: Boolean = false) {
+        val newCharging = state.isCharging
+        val chargingChanged = newCharging != isCharging
+        if (chargingChanged) {
+            isCharging = newCharging
+        }
+        val effectiveColor = getEffectiveTextColor()
         if (state.level >= 0) {
             currentLevel = state.level
             currentPercentText = "$currentLevel%"
-            onTextChanged(currentPercentText, getEffectiveTextColor())
+            onTextChanged(currentPercentText, effectiveColor)
+        } else if (chargingChanged || forcePulseSync) {
+            onColorChanged(effectiveColor)
         }
-        val newCharging = state.isCharging
-        if (forcePulseSync || newCharging != isCharging) {
-            isCharging = newCharging
+        if (forcePulseSync || chargingChanged) {
             syncAnimationState()
         }
-        onColorChanged(getEffectiveTextColor())
     }
 
     private fun shouldAnimatePulse(): Boolean = isEnabledProvider() && isCharging && isScreenOn
 
-    private fun startPulseAnimation() {
-        if (!shouldAnimatePulse() || pulseRunning) return
-        pulseRunning = true
-        mainHandler.post {
-            if (!shouldAnimatePulse()) {
-                pulseRunning = false
-                return@post
+    private fun syncAnimationStateOnMain() {
+        if (shouldAnimatePulse()) {
+            if (!pulseRunning) {
+                pulseRunning = true
+                mainHandler.removeCallbacks(pulseRunnable)
+                mainHandler.post(pulseRunnable)
             }
+        } else {
+            val wasRunning = pulseRunning
+            pulseRunning = false
             mainHandler.removeCallbacks(pulseRunnable)
-            mainHandler.post(pulseRunnable)
-        }
-    }
-
-    private fun stopPulseAnimation() {
-        pulseRunning = false
-        mainHandler.post {
-            mainHandler.removeCallbacks(pulseRunnable)
-            onColorChanged(getEffectiveTextColor())
+            if (wasRunning) {
+                onColorChanged(getEffectiveTextColor())
+            }
         }
     }
 }

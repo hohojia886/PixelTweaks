@@ -30,24 +30,61 @@ object BroadcastSender {
      */
     @SuppressLint("WrongConstant")
     fun syncAllSettings(context: Context, prefs: SharedPreferences) {
-        val expectedPassLen = prefs.getInt(PreferenceKeys.EXPECTED_PASS_LEN, -1).let { inMemoryLen ->
-            if (inMemoryLen > 0) inMemoryLen else runCatching {
-                val bundle = context.contentResolver.call(IpcContract.PROVIDER_URI.toUri(), "get", null, null)
-                bundle?.getInt(PreferenceKeys.EXPECTED_PASS_LEN, -1) ?: -1
-            }.onFailure { e ->
-                Logger.d(TAG, "Probe", "Unable to query DE provider for expected_pass_len: ${e.message}")
-            }.getOrDefault(-1)
+        syncAllSettings(context, prefs.all)
+    }
+
+    /**
+     * Broadcasts all active settings from an immutable/copied [snapshot] explicitly to every target
+     * scope package. Sensitive `EXPECTED_PASS_LEN` data is attached strictly to SystemUI.
+     *
+     * @param context Host [Context] used to send broadcasts and query DE fallback if needed.
+     * @param snapshot Point-in-time preference map snapshot.
+     */
+    @SuppressLint("WrongConstant")
+    fun syncAllSettings(context: Context, snapshot: Map<String, Any?>) {
+        val rawExpectedPassLen = snapshot[PreferenceKeys.EXPECTED_PASS_LEN]
+        val inMemoryLen = when (rawExpectedPassLen) {
+            is Int -> rawExpectedPassLen
+            is Number -> rawExpectedPassLen.toInt()
+            is String -> rawExpectedPassLen.toIntOrNull() ?: -1
+            else -> -1
         }
+        val expectedPassLen = if (inMemoryLen > 0) inMemoryLen else runCatching {
+            val bundle = context.contentResolver.call(IpcContract.PROVIDER_URI.toUri(), "get", null, null)
+            bundle?.getInt(PreferenceKeys.EXPECTED_PASS_LEN, -1) ?: -1
+        }.onFailure { e ->
+            Logger.d(TAG, "Probe", "Unable to query DE provider for expected_pass_len: ${e.message}")
+        }.getOrDefault(-1)
 
         val baseIntent = Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
             PreferenceDefaults.ALL_SYNC_KEYS.forEach { key ->
                 if (key == PreferenceKeys.EXPECTED_PASS_LEN) return@forEach
+                val raw = snapshot[key]
                 when (PreferenceDefaults.valueTypeOf(key)) {
-                    PrefValueType.BOOLEAN -> putExtra(key, prefs.getBoolean(key, PreferenceDefaults.defaultBoolean(key)))
-                    PrefValueType.INT -> putExtra(key, prefs.getInt(key, PreferenceDefaults.defaultInt(key)))
-                    PrefValueType.FLOAT -> putExtra(key, prefs.getFloat(key, PreferenceDefaults.defaultFloat(key)))
-                    PrefValueType.LONG -> putExtra(key, prefs.getLong(key, PreferenceDefaults.defaultLong(key)))
-                    PrefValueType.STRING -> putExtra(key, prefs.getString(key, PreferenceDefaults.defaultString(key)) ?: "")
+                    PrefValueType.BOOLEAN -> putExtra(
+                        key,
+                        (raw as? Boolean) ?: (raw as? String)?.toBooleanStrictOrNull()
+                            ?: PreferenceDefaults.defaultBoolean(key)
+                    )
+                    PrefValueType.INT -> putExtra(
+                        key,
+                        (raw as? Int) ?: (raw as? Number)?.toInt() ?: (raw as? String)?.toIntOrNull()
+                            ?: PreferenceDefaults.defaultInt(key)
+                    )
+                    PrefValueType.FLOAT -> putExtra(
+                        key,
+                        (raw as? Float) ?: (raw as? Number)?.toFloat() ?: (raw as? String)?.toFloatOrNull()
+                            ?: PreferenceDefaults.defaultFloat(key)
+                    )
+                    PrefValueType.LONG -> putExtra(
+                        key,
+                        (raw as? Long) ?: (raw as? Number)?.toLong() ?: (raw as? String)?.toLongOrNull()
+                            ?: PreferenceDefaults.defaultLong(key)
+                    )
+                    PrefValueType.STRING -> putExtra(
+                        key,
+                        (raw as? String) ?: raw?.toString() ?: PreferenceDefaults.defaultString(key)
+                    )
                     null -> Unit
                 }
             }

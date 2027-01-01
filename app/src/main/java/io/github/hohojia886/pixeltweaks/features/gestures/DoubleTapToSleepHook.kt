@@ -27,6 +27,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.ipc.BroadcastSender
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
@@ -65,6 +66,9 @@ object DoubleTapToSleepHook : FeatureHook {
     /** Maximum inter-tap interval before a double-tap sequence expires. */
     internal const val MAX_DOUBLE_TAP_INTERVAL_MS = 400L
 
+    /** Maximum press duration for a tap to remain eligible as the first tap of a double-tap. */
+    internal const val MAX_TAP_HOLD_MS = 250L
+
     /** Minimum cooldown after screen wake to suppress accidental unlock-time sleeps. */
     private const val WAKE_GUARD_MS = 500L
 
@@ -81,6 +85,8 @@ object DoubleTapToSleepHook : FeatureHook {
     @Volatile internal var isDtStatusbarEnabled = true
 
     @Volatile private var isBouncerShowing = false
+    internal val isBouncerShowingForTest: Boolean
+        get() = isBouncerShowing
     @Volatile private var lastUnlockInteractionTime = 0L
     @Volatile internal var lastWakeTime = 0L
 
@@ -229,6 +235,37 @@ object DoubleTapToSleepHook : FeatureHook {
     internal fun isDragExceeded(dx: Float, dy: Float, touchSlopPx: Float): Boolean =
         (dx * dx + dy * dy) > (touchSlopPx * touchSlopPx)
 
+    /** Returns `true` when an `ACTION_UP` hold duration exceeds [maxHoldMs]. */
+    internal fun isHoldExceeded(holdDurationMs: Long, maxHoldMs: Long = MAX_TAP_HOLD_MS): Boolean =
+        holdDurationMs > maxHoldMs
+
+    /** Exposes [processTouch] for deterministic unit testing. */
+    internal fun processTouchForTest(ev: MotionEvent, view: View, isLauncher: Boolean): Boolean =
+        processTouch(ev, view, isLauncher)
+
+    /**
+     * Resolves the concrete single-`MotionEvent` `onTouchEvent` method declared on `Workspace` or
+     * its launcher superclass (e.g. `PagedView`), stopping strictly before `ViewGroup` / `View`.
+     */
+    internal fun resolveLauncherTouchMethod(wsClass: Class<*>): Method? {
+        var current: Class<*>? = wsClass
+        while (current != null &&
+            current != ViewGroup::class.java &&
+            current != View::class.java &&
+            current != Any::class.java
+        ) {
+            val match = current.declaredMethods.find { m ->
+                m.name == "onTouchEvent" &&
+                    !Modifier.isAbstract(m.modifiers) &&
+                    m.parameterTypes.size == 1 &&
+                    m.parameterTypes[0] == MotionEvent::class.java
+            }
+            if (match != null) return match
+            current = current.superclass
+        }
+        return null
+    }
+
     /**
      * Resolves the preferred concrete touch callback declared on `PhoneStatusBarView`.
      * Prioritizes `onTouchEvent` (Android 17+ / modern AOSP) before falling back to
@@ -297,7 +334,18 @@ object DoubleTapToSleepHook : FeatureHook {
                 }
             }
             managerClass.declaredMethods.filter {
-                (it.name == "reset" || it.name == "hideBouncer") && !Modifier.isAbstract(it.modifiers)
+                it.name == "reset" && !Modifier.isAbstract(it.modifiers)
+            }.forEach { m ->
+                module.hookBeforeGuarded(m, health) { chain ->
+                    chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
+                    if ((chain.args.firstOrNull() as? Boolean) != false) {
+                        isBouncerShowing = false
+                    }
+                }
+            }
+            managerClass.declaredMethods.filter {
+                (it.name == "hidePrimaryBouncer" || it.name == "hideBouncer" || it.name == "hide") &&
+                    !Modifier.isAbstract(it.modifiers)
             }.forEach { m ->
                 module.hookBeforeGuarded(m, health) { chain ->
                     chain.thisObject?.let { keyguardViewManagerRef = java.lang.ref.WeakReference(it) }
@@ -394,17 +442,21 @@ object DoubleTapToSleepHook : FeatureHook {
         val health = FeatureHealthGuard.handleFor(name)
         runCatching {
             val wsClass = classLoader.loadClass("com.android.launcher3.Workspace")
-            wsClass.declaredMethods.find { it.name == "onInterceptTouchEvent" }?.let { m ->
-                module.hookInterceptGuarded(m, health) { chain ->
+            val touchMethod = resolveLauncherTouchMethod(wsClass)
+            if (touchMethod != null) {
+                module.hookInterceptGuarded(touchMethod, health) { chain ->
                     if (isDtLauncherEnabled) {
                         val ev = chain.args.getOrNull(0) as? MotionEvent
                         val view = chain.thisObject as? View
-                        if (ev != null && view != null && processTouch(ev, view, true)) {
+                        if (view != null && wsClass.isInstance(view) && ev != null && processTouch(ev, view, true)) {
                             return@hookInterceptGuarded true
                         }
                     }
                     HookProceed
                 }
+                Logger.i(TAG, "Applied", "Hooked ${touchMethod.declaringClass.simpleName}#${touchMethod.name} for Launcher DT2S")
+            } else {
+                Logger.w(TAG, "Error", "No suitable onTouchEvent method found on Workspace hierarchy for Launcher DT2S")
             }
         }.onFailure { e ->
             if (e is ClassNotFoundException) {
@@ -426,6 +478,18 @@ object DoubleTapToSleepHook : FeatureHook {
                 if (lastDownTime > 0L) {
                     val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
                     if (isDragExceeded(ev.rawX - lastDownX, ev.rawY - lastDownY, slop)) {
+                        clearPendingTap()
+                    }
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP -> {
+                if (lastDownTime > 0L) {
+                    val maxHoldMs = minOf(
+                        MAX_TAP_HOLD_MS,
+                        ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(100L),
+                    )
+                    if (isHoldExceeded(ev.eventTime - ev.downTime, maxHoldMs)) {
                         clearPendingTap()
                     }
                 }

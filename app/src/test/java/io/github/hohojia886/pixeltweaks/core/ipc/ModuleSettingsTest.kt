@@ -182,4 +182,43 @@ class ModuleSettingsTest {
         ModuleSettings.resetForTest()
         assertFalse(ModuleSettings.isDeReconciled)
     }
+
+    @Test
+    fun testStaleRevisionBroadcastsAreIgnoredWhileEqualAndZeroRevisionsApply() {
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
+                putExtra(PreferenceKeys.ENABLE_CLEAR_ALL, false)
+                putExtra(PreferenceKeys.PREFS_REVISION, 200L)
+            }
+        )
+        assertFalse(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
+
+        // Older non-zero revision full sync and single update must both be ignored
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTINGS_SYNC).apply {
+                putExtra(PreferenceKeys.ENABLE_CLEAR_ALL, true)
+                putExtra(PreferenceKeys.PREFS_REVISION, 150L)
+            }
+        )
+        assertFalse(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CLEAR_ALL)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+                putExtra(PreferenceKeys.PREFS_REVISION, 150L)
+            }
+        )
+        assertFalse(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
+
+        // Equal revision applies normally
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ENABLE_CLEAR_ALL)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+                putExtra(PreferenceKeys.PREFS_REVISION, 200L)
+            }
+        )
+        assertTrue(ModuleSettings.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
+    }
 }

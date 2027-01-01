@@ -7,7 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.TextView
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
-import io.github.hohojia886.pixeltweaks.core.xposed.hookBefore
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthGuard
+import io.github.hohojia886.pixeltweaks.core.xposed.hookBeforeGuarded
 import io.github.libxposed.api.XposedModule
 
 /**
@@ -22,6 +23,9 @@ object StatusBarTintManager {
     @Volatile private var _currentTint = Color.WHITE
     val currentTint: Int get() = _currentTint
     @Volatile private var isHooked = false
+
+    internal val isHookedForTest: Boolean
+        get() = isHooked
 
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<(tint: Int) -> Unit>()
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -40,9 +44,16 @@ object StatusBarTintManager {
             listeners.add(onTintChanged)
         }
 
-        uiHandler.post { onTintChanged(currentTint) }
+        uiHandler.post {
+            runCatching { onTintChanged(currentTint) }.onFailure { e ->
+                Logger.e(TAG, "Error", "Initial StatusBarTintManager observer callback failed", e)
+            }
+        }
 
         if (isHooked) return
+
+        val health = FeatureHealthGuard.handleFor("StatusBarTintManager")
+        var hookedCount = 0
 
         runCatching {
             val clockClass = classLoader.loadClass("com.android.systemui.statusbar.policy.Clock")
@@ -50,31 +61,34 @@ object StatusBarTintManager {
             clockClass.declaredMethods
                 .filter { it.name == "setTextColor" && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
                 .forEach { method ->
-                    module.hookBefore(method) { chain ->
+                    module.hookBeforeGuarded(method, health) { chain ->
                         val color = chain.args.getOrNull(0) as? Int
                         if (color != null && color != 0) {
                             notifyTintChanged(color)
                         }
                     }
+                    hookedCount++
                 }
 
             val onAttachedMethod = clockClass.declaredMethods.find { it.name == "onAttachedToWindow" }
             if (onAttachedMethod != null) {
-                module.hookBefore(onAttachedMethod) { chain ->
+                module.hookBeforeGuarded(onAttachedMethod, health) { chain ->
                     val clock = chain.thisObject as? TextView
                     if (clock != null && clock.currentTextColor != 0) {
                         notifyTintChanged(clock.currentTextColor)
                     }
                 }
+                hookedCount++
             }
 
             clockClass.declaredMethods.filter { it.name == "onDarkChanged" }.forEach { method ->
-                module.hookBefore(method) { chain ->
+                module.hookBeforeGuarded(method, health) { chain ->
                     val lastArg = chain.args.lastOrNull() as? Int
                     if (lastArg != null && lastArg != 0) {
                         notifyTintChanged(lastArg)
                     }
                 }
+                hookedCount++
             }
         }.onFailure { e ->
             if (e is ClassNotFoundException) {
@@ -92,10 +106,10 @@ object StatusBarTintManager {
         for (clsName in dispatcherClasses) {
             runCatching {
                 val dispatcherClass = classLoader.loadClass(clsName)
-                dispatcherClass.declaredMethods
+                val applyDarkMethods = dispatcherClass.declaredMethods
                     .filter { it.name == "applyDark" && !java.lang.reflect.Modifier.isAbstract(it.modifiers) }
-                    .forEach { method ->
-                    module.hookBefore(method) { chain ->
+                applyDarkMethods.forEach { method ->
+                    module.hookBeforeGuarded(method, health) { chain ->
                         if (chain.args.size >= 3) {
                             val tint = chain.args[2] as? Int
                             if (tint != null && tint != 0) {
@@ -103,8 +117,11 @@ object StatusBarTintManager {
                             }
                         }
                     }
+                    hookedCount++
                 }
-                Logger.i(TAG, "Success", "StatusBarTintManager hooked $clsName successfully")
+                if (applyDarkMethods.isNotEmpty()) {
+                    Logger.i(TAG, "Success", "StatusBarTintManager hooked $clsName successfully")
+                }
             }.onFailure { e ->
                 if (e is ClassNotFoundException) {
                     Logger.d(TAG, "Probe", "DarkIconDispatcher candidate absent: $clsName")
@@ -114,7 +131,9 @@ object StatusBarTintManager {
             }
         }
 
-        isHooked = true
+        if (hookedCount > 0) {
+            isHooked = true
+        }
     }
 
     private fun notifyTintChanged(tint: Int) {

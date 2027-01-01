@@ -233,4 +233,94 @@ class BatteryPercentHookTest {
         kotlin.test.assertEquals(2, appliedSpanned.getSpanStart(tvSpans[0]))
         kotlin.test.assertEquals(3, appliedSpanned.getSpanEnd(tvSpans[0]))
     }
+
+    @Test
+    fun testUpdatePercentTextColorsFromBackgroundThreadMarshalsToMainLooper() {
+        val injector = BatteryPercentHook.viewInjector
+        val tv = TextView(ApplicationProvider.getApplicationContext()).apply {
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        injector.trackedPercentTextViews.add(WeakReference(tv))
+
+        val worker = Thread {
+            injector.updatePercentTextColors(android.graphics.Color.RED)
+        }
+        worker.start()
+        worker.join(2000L)
+
+        // Not yet mutated until main looper drains queued runnable
+        kotlin.test.assertEquals(android.graphics.Color.WHITE, tv.currentTextColor)
+        ShadowLooper.runUiThreadTasks()
+        kotlin.test.assertEquals(android.graphics.Color.RED, tv.currentTextColor)
+    }
+
+    @Test
+    fun testConcurrentBackgroundPulseSyncNeverFreezesPulseState() {
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var colorTicks = 0
+        val controller = BatteryStateController(
+            logTag = "BatteryTest",
+            mainHandler = mainHandler,
+            onTextChanged = { _, _ -> },
+            onColorChanged = { colorTicks++ },
+            isEnabledProvider = { true },
+        )
+
+        val appCtx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        controller.registerReceiver(appCtx)
+
+        val worker = Thread {
+            controller.handleBatteryState(
+                io.github.hohojia886.pixeltweaks.core.system.SystemBatteryState(
+                    level = 50,
+                    isCharging = true,
+                    status = android.os.BatteryManager.BATTERY_STATUS_CHARGING,
+                    plugged = android.os.BatteryManager.BATTERY_PLUGGED_AC,
+                ),
+                forcePulseSync = true,
+            )
+            io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.dispatchScreenStateForTest(false)
+            io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.dispatchScreenStateForTest(true)
+        }
+        worker.start()
+        worker.join(2000L)
+
+        ShadowLooper.runUiThreadTasks()
+        assertTrue(controller.isPulsingForTest)
+        val ticksBefore = colorTicks
+        ShadowLooper.idleMainLooper(66L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertTrue(controller.isPulsingForTest)
+        assertTrue(colorTicks > ticksBefore, "Expected pulse runnable to keep ticking")
+
+        controller.resetForTest()
+        io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub.resetForTest()
+    }
+
+    @Test
+    fun testHandleBatteryStateDoesNotDoubleDispatchColorOnLevelBroadcast() {
+        var textCalls = 0
+        var colorCalls = 0
+        val controller = BatteryStateController(
+            logTag = "BatteryTest",
+            mainHandler = android.os.Handler(android.os.Looper.getMainLooper()),
+            onTextChanged = { _, _ -> textCalls++ },
+            onColorChanged = { colorCalls++ },
+            isEnabledProvider = { true },
+        )
+
+        controller.handleBatteryState(
+            io.github.hohojia886.pixeltweaks.core.system.SystemBatteryState(
+                level = 80,
+                isCharging = false,
+                status = android.os.BatteryManager.BATTERY_STATUS_DISCHARGING,
+                plugged = 0,
+            ),
+            forcePulseSync = false,
+        )
+
+        kotlin.test.assertEquals(1, textCalls)
+        kotlin.test.assertEquals(0, colorCalls)
+        controller.resetForTest()
+    }
 }

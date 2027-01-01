@@ -10,11 +10,11 @@ import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.system.SystemUiEventHub
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Manages process-level Application [Context] acquisition, single BroadcastReceiver registration,
@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object ProcessRuntime {
 
     private const val TAG = "Runtime"
+    private const val MAX_ASYNC_RECONCILE_ATTEMPTS = 8
 
     @Volatile var currentContext: Context? = null
         private set
@@ -35,24 +36,44 @@ object ProcessRuntime {
     @Volatile var moduleUid: Int = -1
         private set
 
+    @Volatile private var contextReady: Boolean = false
+
     internal var deRetryDelaysMs: List<Long> = listOf(1500L, 5000L, 12000L)
 
     private val contextBound = AtomicBoolean(false)
     private val appAnchorsInstalled = AtomicBoolean(false)
     private val sysServerHookInstalled = AtomicBoolean(false)
     private val retryScheduled = AtomicBoolean(false)
+    private val asyncReconcileInFlight = AtomicBoolean(false)
+    private val asyncReconcileAttempts = AtomicInteger(0)
     private val unlockRetryListenerRegistered = AtomicBoolean(false)
-    private val contextReadyCallbacks = CopyOnWriteArrayList<(Context) -> Unit>()
-    private val retryFutures = CopyOnWriteArrayList<Future<*>>()
     private val bindLock = Any()
+    private val retryLock = Any()
+    private val contextReadyCallbacks = mutableListOf<(Context) -> Unit>()
+    private val retryFutures = mutableListOf<Future<*>>()
 
-    private val retryExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "PXTK_DeRetry").apply { isDaemon = true }
+    private val retryExecutorLazy = lazy {
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "PXTK_DeRetry").apply { isDaemon = true }
+        }
     }
+    private val retryExecutor get() = retryExecutorLazy.value
+
+    internal val pendingRetryFutureCountForTest: Int
+        get() = synchronized(retryLock) { retryFutures.count { !it.isDone && !it.isCancelled } }
+
+    internal val isDeRetryScheduledForTest: Boolean
+        get() = retryScheduled.get()
+
+    internal fun isDeReconciliationEligible(packageName: String?): Boolean =
+        packageName != null && (
+            packageName in IpcContract.TARGET_BROADCAST_PACKAGES ||
+                packageName == IpcContract.PACKAGE_NAME
+        )
 
     private val unlockRetryListener: () -> Unit = {
         val ctx = currentContext
-        if (ctx != null && contextBound.get() && !ModuleSettings.isDeReconciled) {
+        if (ctx != null && contextReady && !ModuleSettings.isDeReconciled && isDeReconciliationEligible(ctx.packageName)) {
             triggerAsyncDeReconciliation(ctx)
         }
     }
@@ -92,7 +113,7 @@ object ProcessRuntime {
                     if (app != null) {
                         if (!contextBound.get()) {
                             bindContext(app)
-                        } else if (!ModuleSettings.isDeReconciled) {
+                        } else if (contextReady && !ModuleSettings.isDeReconciled && isDeReconciliationEligible(app.packageName)) {
                             triggerAsyncDeReconciliation(app)
                         }
                     }
@@ -139,7 +160,7 @@ object ProcessRuntime {
                     if (app != null) {
                         if (!contextBound.get()) {
                             bindContext(app)
-                        } else if (!ModuleSettings.isDeReconciled) {
+                        } else if (contextReady && !ModuleSettings.isDeReconciled && isDeReconciliationEligible(app.packageName)) {
                             triggerAsyncDeReconciliation(app)
                         }
                     }
@@ -213,20 +234,17 @@ object ProcessRuntime {
      * @param callback Lifecycle callback receiving the process Application (or system_server) [Context].
      */
     fun onContextReady(callback: (Context) -> Unit) {
-        val ctx = currentContext
-        if (ctx != null && contextBound.get()) {
-            runCatching { callback(ctx) }.onFailure { e ->
-                Logger.e(TAG, "Error", "Immediate onContextReady callback failed", e)
+        val readyCtx = synchronized(bindLock) {
+            if (contextReady) {
+                currentContext
+            } else {
+                contextReadyCallbacks.add(callback)
+                null
             }
-            return
         }
-
-        contextReadyCallbacks.add(callback)
-        // Re-check in case bindContext completed concurrently between checks
-        val raceCtx = currentContext
-        if (raceCtx != null && contextBound.get() && contextReadyCallbacks.remove(callback)) {
-            runCatching { callback(raceCtx) }.onFailure { e ->
-                Logger.e(TAG, "Error", "Raced onContextReady callback failed", e)
+        if (readyCtx != null) {
+            runCatching { callback(readyCtx) }.onFailure { e ->
+                Logger.e(TAG, "Error", "Immediate onContextReady callback failed", e)
             }
         }
     }
@@ -282,19 +300,27 @@ object ProcessRuntime {
             Logger.i(TAG, "Init", "ProcessRuntime bound cleanly for ${appCtx.packageName} (moduleUid=$moduleUid)")
         }
 
-        // Reconcile DE preferences before running callbacks so feature setup sees authoritative settings.
-        val reconciled = ModuleSettings.reconcileWithDeviceProtectedStorage(appCtx)
-        if (!reconciled) {
-            scheduleDeReconciliationRetries(appCtx)
-            if (appCtx.packageName == "com.android.systemui" &&
-                unlockRetryListenerRegistered.compareAndSet(false, true)
-            ) {
-                SystemUiEventHub.addUserPresentListener(unlockRetryListener)
+        if (isDeReconciliationEligible(appCtx.packageName)) {
+            // Reconcile DE preferences before running callbacks so feature setup sees authoritative settings.
+            val reconciled = ModuleSettings.reconcileWithDeviceProtectedStorage(appCtx)
+            if (!reconciled) {
+                scheduleDeReconciliationRetries(appCtx)
+                if (appCtx.packageName == IpcContract.SYSTEMUI_PACKAGE &&
+                    unlockRetryListenerRegistered.compareAndSet(false, true)
+                ) {
+                    SystemUiEventHub.ensureRegistered(appCtx)
+                    SystemUiEventHub.addUserPresentListener(unlockRetryListener)
+                }
             }
         }
 
-        val pending = contextReadyCallbacks.toList()
-        contextReadyCallbacks.clear()
+        val pending = synchronized(bindLock) {
+            if (!contextBound.get() || currentContext !== appCtx) return
+            contextReady = true
+            val snapshot = contextReadyCallbacks.toList()
+            contextReadyCallbacks.clear()
+            snapshot
+        }
         pending.forEach { callback ->
             runCatching {
                 callback(appCtx)
@@ -305,17 +331,16 @@ object ProcessRuntime {
     }
 
     private fun scheduleDeReconciliationRetries(context: Context) {
-        if (!retryScheduled.compareAndSet(false, true)) return
         val appCtx = context.applicationContext ?: context
+        if (!isDeReconciliationEligible(appCtx.packageName)) return
+        if (!retryScheduled.compareAndSet(false, true)) return
         deRetryDelaysMs.forEach { delayMs ->
             val future = retryExecutor.schedule(
                 {
                     if (!contextBound.get() || ModuleSettings.isDeReconciled) return@schedule
                     runCatching {
                         if (ModuleSettings.reconcileWithDeviceProtectedStorage(appCtx)) {
-                            if (unlockRetryListenerRegistered.compareAndSet(true, false)) {
-                                SystemUiEventHub.removeUserPresentListener(unlockRetryListener)
-                            }
+                            onDeReconciliationSucceeded()
                             Logger.i(TAG, "Sync", "Deferred DE reconciliation succeeded after ${delayMs}ms for ${appCtx.packageName}")
                         }
                     }.onFailure { e ->
@@ -325,26 +350,60 @@ object ProcessRuntime {
                 delayMs,
                 TimeUnit.MILLISECONDS,
             )
-            retryFutures.add(future)
+            trackRetryFuture(future)
         }
     }
 
     private fun triggerAsyncDeReconciliation(context: Context) {
         val appCtx = context.applicationContext ?: context
-        val future = retryExecutor.submit {
-            if (!contextBound.get() || ModuleSettings.isDeReconciled) return@submit
-            runCatching {
-                if (ModuleSettings.reconcileWithDeviceProtectedStorage(appCtx)) {
-                    if (unlockRetryListenerRegistered.compareAndSet(true, false)) {
-                        SystemUiEventHub.removeUserPresentListener(unlockRetryListener)
-                    }
-                    Logger.i(TAG, "Sync", "Lifecycle/unlock DE reconciliation succeeded for ${appCtx.packageName}")
-                }
-            }.onFailure { e ->
-                Logger.e(TAG, "Sync", "Lifecycle/unlock DE reconciliation failed", e)
-            }
+        if (!isDeReconciliationEligible(appCtx.packageName) || !contextBound.get() || ModuleSettings.isDeReconciled) return
+        if (!asyncReconcileInFlight.compareAndSet(false, true)) return
+        if (asyncReconcileAttempts.incrementAndGet() > MAX_ASYNC_RECONCILE_ATTEMPTS) {
+            asyncReconcileInFlight.set(false)
+            return
         }
-        retryFutures.add(future)
+        try {
+            val future = retryExecutor.submit {
+                try {
+                    if (!contextBound.get() || ModuleSettings.isDeReconciled) return@submit
+                    runCatching {
+                        if (ModuleSettings.reconcileWithDeviceProtectedStorage(appCtx)) {
+                            onDeReconciliationSucceeded()
+                            Logger.i(TAG, "Sync", "Lifecycle/unlock DE reconciliation succeeded for ${appCtx.packageName}")
+                        }
+                    }.onFailure { e ->
+                        Logger.e(TAG, "Sync", "Lifecycle/unlock DE reconciliation failed", e)
+                    }
+                } finally {
+                    asyncReconcileInFlight.set(false)
+                }
+            }
+            trackRetryFuture(future)
+        } catch (t: Throwable) {
+            asyncReconcileInFlight.set(false)
+            throw t
+        }
+    }
+
+    private fun onDeReconciliationSucceeded() {
+        if (unlockRetryListenerRegistered.compareAndSet(true, false)) {
+            SystemUiEventHub.removeUserPresentListener(unlockRetryListener)
+        }
+        synchronized(retryLock) {
+            retryFutures.forEach { future ->
+                if (!future.isDone) {
+                    runCatching { future.cancel(false) }
+                }
+            }
+            retryFutures.clear()
+        }
+    }
+
+    private fun trackRetryFuture(future: Future<*>) {
+        synchronized(retryLock) {
+            retryFutures.removeAll { it.isDone || it.isCancelled }
+            retryFutures.add(future)
+        }
     }
 
     private fun updateModuleUid(module: XposedModule) {
@@ -371,14 +430,19 @@ object ProcessRuntime {
         synchronized(bindLock) {
             currentContext = null
             moduleUid = -1
+            contextReady = false
             contextBound.set(false)
             appAnchorsInstalled.set(false)
             sysServerHookInstalled.set(false)
             retryScheduled.set(false)
+            asyncReconcileInFlight.set(false)
+            asyncReconcileAttempts.set(0)
             unlockRetryListenerRegistered.set(false)
             deRetryDelaysMs = listOf(1500L, 5000L, 12000L)
-            retryFutures.forEach { runCatching { it.cancel(false) } }
-            retryFutures.clear()
+            synchronized(retryLock) {
+                retryFutures.forEach { runCatching { it.cancel(false) } }
+                retryFutures.clear()
+            }
             SystemUiEventHub.removeUserPresentListener(unlockRetryListener)
             contextReadyCallbacks.clear()
             sysContextFallbackRef = null

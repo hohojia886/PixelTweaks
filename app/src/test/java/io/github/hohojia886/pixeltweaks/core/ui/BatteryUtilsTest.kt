@@ -82,4 +82,54 @@ class BatteryUtilsTest {
         assertEquals(-1, partial.voltageMv)
         assertEquals(-1, partial.aafvMilli)
     }
+
+    @Test
+    fun testParseBatteryOutputHandlesZeroSubZeroMissingTempAndMissingDelimiter() {
+        val delimiter = "===PXTK==="
+        fun payloadWithTemp(tempRaw: String): String {
+            val fields = MutableList(17) { "" }
+            fields[0] = "Discharging"
+            fields[11] = tempRaw
+            return fields.joinToString("\n$delimiter\n")
+        }
+
+        assertEquals(0.0f, BatteryUtils.parseBatteryOutput(payloadWithTemp("0")).tempCelsius, 0.001f)
+        assertEquals(-5.0f, BatteryUtils.parseBatteryOutput(payloadWithTemp("-50")).tempCelsius, 0.001f)
+        kotlin.test.assertTrue(BatteryUtils.parseBatteryOutput(payloadWithTemp("")).tempCelsius.isNaN())
+
+        val noDelimiter = BatteryUtils.parseBatteryOutput("Permission denied")
+        assertEquals("N/A", noDelimiter.status)
+        kotlin.test.assertTrue(noDelimiter.tempCelsius.isNaN())
+
+        assertEquals(BatteryData(), BatteryData())
+        assertEquals(
+            io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState(),
+            io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState(),
+        )
+    }
+
+    @Test
+    fun testFetchBatteryInfoWithCommandDiscardsStderrEnforcesExitCodeAndTimeout() {
+        val errExit = BatteryUtils.fetchBatteryInfoWithCommand(
+            listOf("/bin/sh", "-c", "echo 'Permission denied' >&2; exit 1"),
+        )
+        assertEquals("N/A", errExit.status)
+        kotlin.test.assertTrue(errExit.tempCelsius.isNaN())
+
+        val okWithStderr = BatteryUtils.fetchBatteryInfoWithCommand(
+            listOf("/bin/sh", "-c", "echo 'noisy warning' >&2; printf 'Charging\\n===PXTK===\\n4200000\\n===PXTK===\\n'"),
+        )
+        assertEquals("Charging", okWithStderr.status)
+        assertEquals(4200, okWithStderr.voltageMv)
+
+        val startMs = System.currentTimeMillis()
+        val timedOut = BatteryUtils.fetchBatteryInfoWithCommand(
+            listOf("/bin/sh", "-c", "sleep 5"),
+            timeoutSeconds = 1L,
+        )
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertEquals("N/A", timedOut.status)
+        kotlin.test.assertTrue(timedOut.tempCelsius.isNaN())
+        kotlin.test.assertTrue(elapsedMs < 3500L, "Expected timeout teardown quickly, took ${elapsedMs}ms")
+    }
 }

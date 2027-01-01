@@ -25,7 +25,7 @@ data class BatteryData(
     val calculatedHealthCap: Int = -1,
     val healthCapIndex: Int = -1,
     val overallHealth: String = "N/A",
-    val tempCelsius: Float = -1f,
+    val tempCelsius: Float = Float.NaN,
     val resAvgMilli: Float = -1f,
     val resNowMilli: Float = -1f,
     val healthImpIndex: Int = -1,
@@ -42,6 +42,8 @@ object BatteryUtils {
 
     private const val TAG = "Battery"
     private const val SHELL_TIMEOUT_SECONDS = 3L
+    private const val MAX_STDOUT_CHARS = 16_384
+    private const val READER_JOIN_TIMEOUT_MS = 500L
     private const val DELIMITER = "===PXTK==="
     private val SERIAL_DATE_REGEX = Regex("(20[23][0-9])(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])")
 
@@ -49,7 +51,7 @@ object BatteryUtils {
         s="/sys/class/power_supply/battery"
         for n in status voltage_now current_now charge_counter constant_charge_voltage constant_charge_current cycle_count charge_full_design charge_full health_capacity_index health temp resistance_avg resistance health_impedance_index serial_number aafv_offset; do
             v=""
-            [ -r "${'$'}s/${'$'}n" ] && IFS= read -r v < "${'$'}s/${'$'}n"
+            [ -r "${'$'}s/${'$'}n" ] && IFS= read -r v < "${'$'}s/${'$'}n" 2>/dev/null
             printf '%s\n$DELIMITER\n' "${'$'}v"
         done
     """.trimIndent()
@@ -60,32 +62,88 @@ object BatteryUtils {
      *
      * @return Populated [BatteryData] containing parsed metrics, or default placeholder values on failure or timeout.
      */
-    fun fetchBatteryInfoWithRoot(): BatteryData {
-        return runCatching {
-            val process = ProcessBuilder("su", "-c", SYSFS_SCRIPT)
-                .redirectErrorStream(true)
-                .start()
-            runCatching { process.outputStream.close() }
+    fun fetchBatteryInfoWithRoot(): BatteryData =
+        fetchBatteryInfoWithCommand(listOf("su", "-c", SYSFS_SCRIPT), SHELL_TIMEOUT_SECONDS)
 
-            val finished = process.waitFor(SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    /**
+     * Executes [command] with discarded stderr, concurrent bounded stdout draining, exit-code
+     * validation, and clean interrupt/timeout teardown.
+     */
+    internal fun fetchBatteryInfoWithCommand(
+        command: List<String>,
+        timeoutSeconds: Long = SHELL_TIMEOUT_SECONDS,
+    ): BatteryData {
+        var process: Process? = null
+        var readerThread: Thread? = null
+        return try {
+            val proc = ProcessBuilder(command)
+                .redirectError(java.io.File("/dev/null"))
+                .start()
+            process = proc
+            runCatching { proc.outputStream.close() }
+
+            val stdoutBuf = StringBuilder()
+            val reader = Thread({
+                runCatching {
+                    proc.inputStream.bufferedReader().use { br ->
+                        val chunk = CharArray(1024)
+                        while (true) {
+                            val read = br.read(chunk)
+                            if (read < 0) break
+                            val remaining = MAX_STDOUT_CHARS - stdoutBuf.length
+                            if (remaining > 0) {
+                                stdoutBuf.append(chunk, 0, minOf(read, remaining))
+                            }
+                        }
+                    }
+                }
+            }, "PXTK_BatteryRead").apply {
+                isDaemon = true
+                start()
+            }
+            readerThread = reader
+
+            val finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!finished) {
-                process.destroyForcibly()
-                Logger.w(TAG, "Timeout", "Root battery sysfs query timed out after ${SHELL_TIMEOUT_SECONDS}s")
+                proc.destroyForcibly()
+                Logger.w(TAG, "Timeout", "Root battery sysfs query timed out after ${timeoutSeconds}s")
                 return BatteryData()
             }
 
-            val rawStdout = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            parseBatteryOutput(rawStdout)
-        }.onFailure { e ->
-            Logger.e(TAG, "Error", "Failed to fetch battery info via Root shell", e)
-        }.getOrDefault(BatteryData())
+            reader.join(READER_JOIN_TIMEOUT_MS)
+            val exitCode = proc.exitValue()
+            if (exitCode != 0) {
+                Logger.w(TAG, "Error", "Root battery sysfs query exited with status $exitCode")
+                return BatteryData()
+            }
+
+            parseBatteryOutput(stdoutBuf.toString().trim())
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            process?.destroyForcibly()
+            Logger.d(TAG, "Cancelled", "Root battery sysfs query interrupted")
+            BatteryData()
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (t: Throwable) {
+            Logger.e(TAG, "Error", "Failed to fetch battery info via Root shell", t)
+            BatteryData()
+        } finally {
+            process?.let { proc ->
+                if (proc.isAlive) proc.destroyForcibly()
+                runCatching { proc.inputStream.close() }
+                runCatching { proc.errorStream.close() }
+                runCatching { proc.outputStream.close() }
+            }
+            readerThread?.interrupt()
+        }
     }
 
     /**
      * Parses delimited sysfs node output lines into a structured [BatteryData] instance.
      */
     internal fun parseBatteryOutput(rawStdout: String): BatteryData {
-        if (rawStdout.isBlank()) return BatteryData()
+        if (rawStdout.isBlank() || !rawStdout.contains(DELIMITER)) return BatteryData()
         val parts = rawStdout.split(DELIMITER).map { it.trim() }
 
         val status = parts.getOrNull(0)?.takeIf { it.isNotEmpty() } ?: "N/A"
@@ -100,7 +158,7 @@ object BatteryUtils {
         val estMicroAh = parts.getOrNull(8)?.toIntOrNull() ?: -1
         val healthCapIndex = parts.getOrNull(9)?.toIntOrNull() ?: -1
         val overallHealth = parts.getOrNull(10)?.takeIf { it.isNotEmpty() } ?: "N/A"
-        val tempTenths = parts.getOrNull(11)?.toFloatOrNull() ?: -1f
+        val tempTenths = parts.getOrNull(11)?.toFloatOrNull()
         val resAvgMicro = parts.getOrNull(12)?.toFloatOrNull() ?: -1f
         val resNowMicro = parts.getOrNull(13)?.toFloatOrNull() ?: -1f
         val healthImpIndex = parts.getOrNull(14)?.toIntOrNull() ?: -1
@@ -120,7 +178,7 @@ object BatteryUtils {
             round((estMah * 100.0) / ratedMah).toInt().coerceIn(0, 100)
         } else -1
 
-        val tempCelsius = if (tempTenths > 0) tempTenths / 10.0f else -1f
+        val tempCelsius = if (tempTenths != null && tempTenths in -500f..1500f) tempTenths / 10.0f else Float.NaN
         val resAvgMilli = if (resAvgMicro > 0) resAvgMicro / 1000.0f else -1f
         val resNowMilli = if (resNowMicro > 0) resNowMicro / 1000.0f else -1f
         val aafvMilli = if (aafvMicro > 0) aafvMicro / 1000 else aafvMicro

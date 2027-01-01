@@ -86,7 +86,7 @@ private fun BatteryDiagnosticsMetrics(uiState: SettingsUiState) {
     BatteryMetricItem(stringResource(R.string.battery_overall_health), uiState.batteryOverallHealth, isColumnLayout = true)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    val tempStr = if (uiState.batteryTemp > 0) stringResource(R.string.battery_temp_format, uiState.batteryTemp) else stringResource(R.string.battery_unknown)
+    val tempStr = if (!uiState.batteryTemp.isNaN()) stringResource(R.string.battery_temp_format, uiState.batteryTemp) else stringResource(R.string.battery_unknown)
     BatteryMetricItem(stringResource(R.string.battery_temperature), tempStr, isColumnLayout = true)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
