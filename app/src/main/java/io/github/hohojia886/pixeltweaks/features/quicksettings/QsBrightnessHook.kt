@@ -127,14 +127,14 @@ object QsBrightnessHook : FeatureHook {
     @Volatile private var punchHoleProviderRef: WeakReference<Any>? = null
     @Volatile private var shadePunchHole: Any? = null
 
-    // Synchronized weak caches preventing duplicate proxy wrapping and repeated modifier chains.
-    private val qsBrightnessSlots = Collections.synchronizedMap(WeakHashMap<Any, Any>())
-    private val qqsTilesSlots = Collections.synchronizedMap(WeakHashMap<Any, Any>())
-    private val shadeQqsSlots = Collections.synchronizedMap(WeakHashMap<Any, Any>())
-    private val slotWrappers = Collections.synchronizedMap(WeakHashMap<Any, Any>())
+    // Synchronized weak caches using WeakReference values to prevent value -> key strong retention cycles.
+    private val qsBrightnessSlots = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
+    private val qqsTilesSlots = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
+    private val shadeQqsSlots = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
+    private val slotWrappers = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val wrappedSlotInstances = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
-    private val paddedSliderModifiers = Collections.synchronizedMap(WeakHashMap<Any, Any>())
-    private val sliderModifierOrigins = Collections.synchronizedMap(WeakHashMap<Any, Any>())
+    private val paddedSliderModifiers = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
+    private val sliderModifierOrigins = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val sliderMirrorStates = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
 
     @Volatile private var androidViewFactorySlot: Any? = null
@@ -176,7 +176,7 @@ object QsBrightnessHook : FeatureHook {
         isAutoBrightnessEnabled = settings.getBoolean(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS)
     }
 
-    /** Processes live preference updates, clears slot caches, and schedules Compose recomposition. */
+    /** Processes live preference updates and schedules Compose recomposition without clearing wrap tracking. */
     internal fun handleSettingsUpdate(settings: ModuleSettings) {
         val prevQqs = isQqsBrightnessEnabled
         val prevAuto = isAutoBrightnessEnabled
@@ -188,7 +188,6 @@ object QsBrightnessHook : FeatureHook {
             "Sync",
             "Updated QsBrightness settings (qqsSlider=$isQqsBrightnessEnabled, autoBtn=$isAutoBrightnessEnabled)",
         )
-        clearSlotCaches()
         val triggerInfo = "qqs=$isQqsBrightnessEnabled,auto=$isAutoBrightnessEnabled"
         if (Looper.myLooper() == Looper.getMainLooper()) {
             composeBridge.trigger(triggerInfo)
@@ -275,12 +274,12 @@ object QsBrightnessHook : FeatureHook {
      * Exposed internally for deterministic unit testing of ordering and double-wrap prevention.
      */
     internal fun getOrCreatePrependedSlot(
-        cache: MutableMap<Any, Any>,
+        cache: MutableMap<Any, WeakReference<Any>>,
         original: Any,
         tag: String,
         composeBrightness: (Any) -> Unit,
     ): Any? {
-        cache[original]?.let { return it }
+        cache[original]?.get()?.let { return it }
         val fn2 = function2Class ?: return null
         val proxy = createFunction2Proxy(fn2, tag) { composer, changed ->
             if (isQqsBrightnessEnabled) {
@@ -288,7 +287,7 @@ object QsBrightnessHook : FeatureHook {
             }
             invokeComposableSlot(original, composer, changed)
         }
-        cache[original] = proxy
+        cache[original] = WeakReference(proxy)
         wrappedSlotInstances.add(proxy)
         return proxy
     }
@@ -308,12 +307,12 @@ object QsBrightnessHook : FeatureHook {
      * restoring the unwrapped original `Modifier` when disabled so toggles apply live.
      */
     internal fun resolveSliderModifier(incoming: Any, shouldPad: Boolean): Any {
-        val original = sliderModifierOrigins[incoming] ?: incoming
+        val original = sliderModifierOrigins[incoming]?.get() ?: incoming
         if (!shouldPad) return original
-        paddedSliderModifiers[original]?.let { return it }
+        paddedSliderModifiers[original]?.get()?.let { return it }
         val padded = buildPaddedSliderModifier(original) ?: return original
-        paddedSliderModifiers[original] = padded
-        sliderModifierOrigins[padded] = original
+        paddedSliderModifiers[original] = WeakReference(padded)
+        sliderModifierOrigins[padded] = WeakReference(original)
         return padded
     }
 
@@ -342,6 +341,8 @@ object QsBrightnessHook : FeatureHook {
         padding: Method? = null,
         then: Method? = null,
         foldIn: Method? = null,
+        qsScope: Any? = null,
+        sharedKey: Any? = null,
     ) {
         if (fn2 != null) this.function2Class = fn2
         if (unit != null) this.kotlinUnit = unit
@@ -349,6 +350,8 @@ object QsBrightnessHook : FeatureHook {
         if (padding != null) this.paddingMethod = padding
         if (then != null) this.modifierThenMethod = then
         if (foldIn != null) this.modifierFoldInMethod = foldIn
+        if (qsScope != null) this.qsScopeRef = WeakReference(qsScope)
+        if (sharedKey != null) this.sharedElementKey = sharedKey
     }
 
     private fun hookQsFragmentCompose(module: XposedModule, classLoader: ClassLoader) {
@@ -808,27 +811,33 @@ object QsBrightnessHook : FeatureHook {
     private fun getOrCreateAndroidViewUpdate(): Any? {
         androidViewUpdateSlot?.let { return it }
         val fn1 = function1Class ?: return null
-        val update = createFunction1Proxy(fn1, "PXTKAutoBrightUpdate") { arg ->
-            (arg as? AutoBrightnessToggleView)?.sync(animate = true)
+        val update = createFunction1Proxy(fn1, "PXTKAutoBrightUpdate") { _ ->
+            // AutoBrightnessToggleView syncs on attach and via its SCREEN_BRIGHTNESS_MODE observer;
+            // running Settings.System.getInt on every slider drag frame stalls the UI thread.
             kotlinUnit
         }
         androidViewUpdateSlot = update
         return update
     }
 
-    private fun getOrCreateSharedQsBrightnessSlot(brightness: Any): Any? {
+    internal fun getOrCreateSharedQsBrightnessSlot(brightness: Any): Any? {
         if (isWrappedSlot(brightness)) return brightness
-        qsBrightnessSlots[brightness]?.let { return it }
-        val scope = qsScopeRef?.get() ?: return null
+        qsBrightnessSlots[brightness]?.get()?.let { return it }
+        if (qsScopeRef?.get() == null) return null
         val key = sharedElementKey ?: return null
         val fn2 = function2Class ?: return null
 
         val slot = createFunction2Proxy(fn2, "PXTKSharedBrightness") { composer, changed ->
-            composeElement(scope, key, composer) { innerComposer ->
-                invokeComposableSlot(brightness, innerComposer, changed)
+            val liveScope = qsScopeRef?.get()
+            if (isQqsBrightnessEnabled && liveScope != null) {
+                composeElement(liveScope, key, composer) { innerComposer ->
+                    invokeComposableSlot(brightness, innerComposer, changed)
+                }
+            } else {
+                invokeComposableSlot(brightness, composer, changed)
             }
         }
-        qsBrightnessSlots[brightness] = slot
+        qsBrightnessSlots[brightness] = WeakReference(slot)
         wrappedSlotInstances.add(slot)
         return slot
     }
@@ -951,14 +960,14 @@ object QsBrightnessHook : FeatureHook {
     private fun fitSlot(parameterType: Class<*>, slot: Any): Any? {
         if (parameterType.isInstance(slot)) return slot
         if (parameterType.name != COMPOSABLE_LAMBDA_CLASS) return null
-        slotWrappers[slot]?.let { return it }
+        slotWrappers[slot]?.get()?.let { return it }
         val factory = composableLambdaInstanceMethod ?: return null
         val wrapper = runCatching {
             factory.invoke(null, System.identityHashCode(slot), true, slot)
         }.onFailure { e ->
             Logger.d(TAG, "Probe", "ComposableLambdaKt.composableLambdaInstance failed: ${e.message}")
         }.getOrNull() ?: return null
-        slotWrappers[slot] = wrapper
+        slotWrappers[slot] = WeakReference(wrapper)
         wrappedSlotInstances.add(wrapper)
         return wrapper
     }

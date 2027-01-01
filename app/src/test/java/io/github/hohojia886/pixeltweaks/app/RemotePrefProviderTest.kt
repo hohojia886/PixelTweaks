@@ -82,10 +82,25 @@ class RemotePrefProviderTest {
         assertEquals("zh-TW", readResult.getString(PreferenceKeys.APP_LANGUAGE))
     }
 
+    private fun installPackage(pkg: String, uid: Int, flags: Int) {
+        val pm = shadowOf(context.packageManager)
+        pm.setPackagesForUid(uid, pkg)
+        pm.installPackage(
+            android.content.pm.PackageInfo().apply {
+                packageName = pkg
+                applicationInfo = android.content.pm.ApplicationInfo().apply {
+                    packageName = pkg
+                    this.uid = uid
+                    this.flags = flags
+                }
+            }
+        )
+    }
+
     @Test
     fun testTrustedSystemUiExternalWriteAcceptsValidPinLengthAndDropsBlockedKeys() {
         val systemUiUid = Process.myUid() + 100
-        shadowOf(context.packageManager).setPackagesForUid(systemUiUid, IpcContract.SYSTEMUI_PACKAGE)
+        installPackage(IpcContract.SYSTEMUI_PACKAGE, systemUiUid, android.content.pm.ApplicationInfo.FLAG_SYSTEM)
         ShadowBinder.setCallingUid(systemUiUid)
 
         val attempt = Bundle().apply {
@@ -97,13 +112,49 @@ class RemotePrefProviderTest {
         val res = provider.call("put", null, attempt)
         assertNotNull(res)
 
+        val systemUiRead = provider.call("get", null, null)
+        assertNotNull(systemUiRead)
+        assertEquals(6, systemUiRead.getInt(PreferenceKeys.EXPECTED_PASS_LEN))
+        assertTrue(systemUiRead.getBoolean(PreferenceKeys.IS_FIRST_UNLOCK_DONE))
+        assertFalse(systemUiRead.containsKey(PreferenceKeys.BYPASS_SIGNATURE))
+        assertFalse(systemUiRead.containsKey(PreferenceKeys.EXTRA_BATTERY_CYCLES))
+    }
+
+    @Test
+    fun testNonSystemLauncherAndSub1000UidAreBlocked() {
+        val fakeLauncherUid = Process.myUid() + 150
+        installPackage("com.android.launcher3", fakeLauncherUid, flags = 0)
+        ShadowBinder.setCallingUid(fakeLauncherUid)
+        val attempt = Bundle().apply { putInt(PreferenceKeys.EXPECTED_PASS_LEN, 6) }
+        assertNull(provider.call("put", null, attempt))
+        assertNull(provider.call("get", null, null))
+
+        ShadowBinder.setCallingUid(500)
+        assertNull(provider.call("get", null, null))
+        assertNull(provider.call("put", null, attempt))
+    }
+
+    @Test
+    fun testVerifiedSystemLauncherBlockedFromPutAndStrippedOfPinLengthOnGet() {
         ShadowBinder.setCallingUid(Process.myUid())
-        val stored = provider.call("get", null, null)
-        assertNotNull(stored)
-        assertEquals(6, stored.getInt(PreferenceKeys.EXPECTED_PASS_LEN))
-        assertTrue(stored.getBoolean(PreferenceKeys.IS_FIRST_UNLOCK_DONE))
-        assertFalse(stored.containsKey(PreferenceKeys.BYPASS_SIGNATURE))
-        assertFalse(stored.containsKey(PreferenceKeys.EXTRA_BATTERY_CYCLES))
+        provider.call(
+            "put",
+            null,
+            Bundle().apply {
+                putBoolean(PreferenceKeys.ENABLE_CLEAR_ALL, true)
+                putInt(PreferenceKeys.EXPECTED_PASS_LEN, 6)
+            },
+        )
+
+        val launcherUid = Process.myUid() + 160
+        installPackage("com.google.android.apps.nexuslauncher", launcherUid, android.content.pm.ApplicationInfo.FLAG_SYSTEM)
+        ShadowBinder.setCallingUid(launcherUid)
+
+        assertNull(provider.call("put", null, Bundle().apply { putInt(PreferenceKeys.EXPECTED_PASS_LEN, 8) }))
+        val read = provider.call("get", null, null)
+        assertNotNull(read)
+        assertTrue(read.getBoolean(PreferenceKeys.ENABLE_CLEAR_ALL))
+        assertFalse(read.containsKey(PreferenceKeys.EXPECTED_PASS_LEN))
     }
 
     @Test

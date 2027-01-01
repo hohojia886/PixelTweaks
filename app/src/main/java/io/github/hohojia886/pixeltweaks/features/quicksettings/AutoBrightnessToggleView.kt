@@ -2,6 +2,8 @@
 
 package io.github.hohojia886.pixeltweaks.features.quicksettings
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
@@ -78,6 +80,10 @@ internal class AutoBrightnessToggleView(context: Context) : View(context) {
     /** Current cached auto-brightness state exposed for unit tests. */
     internal val isAutoModeForTest: Boolean
         get() = active ?: isAutoBrightnessEnabled()
+
+    /** Active morph animator exposed for unit tests. */
+    internal val activeAnimatorForTest: ValueAnimator?
+        get() = animator
 
     init {
         val inset = ((minSizePx - dpToPx(ICON_DP)) / 2).coerceAtLeast(0)
@@ -195,7 +201,7 @@ internal class AutoBrightnessToggleView(context: Context) : View(context) {
     }
 
     private fun applyState(enabled: Boolean, animate: Boolean, force: Boolean = false) {
-        if (!force && active == enabled && animator == null) return
+        if (!force && active == enabled && (animate || animator?.isRunning != true)) return
 
         active = enabled
         iconDrawable.setAutoMode(enabled)
@@ -218,12 +224,20 @@ internal class AutoBrightnessToggleView(context: Context) : View(context) {
         }
 
         animator?.cancel()
-        animator = ValueAnimator.ofFloat(fraction, target).apply {
+        val nextAnimator = ValueAnimator.ofFloat(fraction, target).apply {
             duration = MORPH_MILLIS
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            interpolator = MORPH_INTERPOLATOR
             addUpdateListener { setFraction(it.animatedValue as Float) }
-            start()
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animator === animation) {
+                        animator = null
+                    }
+                }
+            })
         }
+        animator = nextAnimator
+        nextAnimator.start()
     }
 
     private fun setFraction(value: Float) {
@@ -380,6 +394,7 @@ internal class AutoBrightnessToggleView(context: Context) : View(context) {
         const val CORNER_OFF_DP = 22f
         const val MORPH_MILLIS = 200L
         const val RIPPLE_ALPHA = 0x1F
+        val MORPH_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
 
         const val FALLBACK_PRIMARY_LIGHT = 0xFF6750A4.toInt()
         const val FALLBACK_ON_PRIMARY_LIGHT = 0xFFFFFFFF.toInt()

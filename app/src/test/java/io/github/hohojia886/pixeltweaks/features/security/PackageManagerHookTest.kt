@@ -140,5 +140,53 @@ class PackageManagerHookTest {
         // Once monotonic elapsed exceeds 3-minute timeout, spoofed future wall clock still cannot keep it active.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(4))
         assertFalse(PackageManagerHook.isFeatureActiveMonotonic(true, futureWallTime, nowElapsed))
+
+        // Negative expired sentinel must always return false even with a valid future wall timestamp.
+        assertFalse(PackageManagerHook.isFeatureActiveMonotonic(true, futureWallTime, -1L))
+    }
+
+    @Test
+    fun testEnablingSecondBypassPreservesFirstBypassTimestampAndDisablingClearsSession() {
+        PackageManagerHook.onHook(HookContext(module, javaClass.classLoader!!, "android", isSystemServer = true))
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.ALLOW_DOWNGRADE)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+            }
+        )
+        val firstTs = PackageManagerHook.downgradeTimestamp
+        assertTrue(firstTs > 0L)
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.BYPASS_SIGNATURE)
+                putExtra(PreferenceKeys.EXTRA_VALUE, true)
+            }
+        )
+        assertTrue(PackageManagerHook.isDowngradeEnabled)
+        assertTrue(PackageManagerHook.downgradeTimestamp >= firstTs)
+        assertTrue(PackageManagerHook.isSignatureBypassEnabled)
+        assertTrue(PackageManagerHook.signatureTimestamp > 0L)
+
+        ModuleSettings.applyBroadcast(
+            Intent(IpcContract.ACTION_SETTING_CHANGED).apply {
+                putExtra(PreferenceKeys.EXTRA_KEY, PreferenceKeys.BYPASS_SIGNATURE)
+                putExtra(PreferenceKeys.EXTRA_VALUE, false)
+            }
+        )
+        assertFalse(PackageManagerHook.isSignatureBypassActiveForInstall())
+    }
+
+    @Test
+    fun testFailsClosedWhenSuspendBoundaryMethodsAreMissing() {
+        whenever(classLoader.loadClass(anyString())).thenAnswer { invocation ->
+            when (invocation.getArgument<String>(0)) {
+                "com.android.server.pm.ComputerEngine" ->
+                    throw AssertionError("Must not load/hook ComputerEngine when install suspend hooks are absent")
+                else -> throw ClassNotFoundException(invocation.getArgument(0))
+            }
+        }
+        PackageManagerHook.onHook(HookContext(module, classLoader, "android", isSystemServer = true))
     }
 }

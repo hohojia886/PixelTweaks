@@ -7,6 +7,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Process
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
@@ -41,18 +43,20 @@ object IpcContract {
         "android",
     )
 
-    private val TRUSTED_BROADCAST_PACKAGES = setOf(
-        PACKAGE_NAME,
-        SYSTEMUI_PACKAGE,
-        "com.google.android.apps.nexuslauncher",
-        "com.google.android.launcher",
-        "com.android.launcher3",
-        "android",
-    )
-
     private const val TAG = "Ipc"
 
     @Volatile private var cachedModulePkgAppId = -1
+
+    /**
+     * Verifies whether [packageName] is installed as a system or updated-system package.
+     * Prevents unprivileged third-party APKs installed under vacant launcher names from spoofing system identity.
+     */
+    internal fun isVerifiedSystemPackage(pm: PackageManager, packageName: String): Boolean = runCatching {
+        val appInfo = pm.getPackageInfo(packageName, 0)?.applicationInfo ?: return@runCatching false
+        (appInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+    }.onFailure { e ->
+        Logger.d(TAG, "Probe", "System flag lookup failed for $packageName: ${e.message}")
+    }.getOrDefault(false)
 
     /**
      * Creates BroadcastOptions with `isShareIdentityEnabled = true` so receivers on Android 14+
@@ -70,14 +74,13 @@ object IpcContract {
      * Resolves the real sender UID of an incoming broadcast inside [BroadcastReceiver.onReceive].
      *
      * @param receiver Active [BroadcastReceiver] receiving an intent.
-     * @return Sender UID integer, or -1 if identity sharing was absent or lookup failed.
+     * @return Sender UID integer (`>= 0`), or -1 if identity sharing was absent or lookup failed.
      */
     fun resolveSenderUid(receiver: BroadcastReceiver): Int {
-        // 1. Public Android 14+ getSentFromUid() API
+        // 1. Public Android 14+ sentFromUid property
         runCatching {
-            val method = receiver.javaClass.getMethod("getSentFromUid")
-            val uid = method.invoke(receiver) as Int
-            if (uid > 0) return uid
+            val uid = receiver.sentFromUid
+            if (uid >= 0) return uid
         }.onFailure { e ->
             Logger.d(TAG, "Probe", "getSentFromUid unavailable: ${e.javaClass.simpleName}")
         }
@@ -87,7 +90,7 @@ object IpcContract {
             val method = BroadcastReceiver::class.java.getDeclaredMethod("getSendingUid")
             method.isAccessible = true
             val uid = method.invoke(receiver) as Int
-            if (uid > 0) return uid
+            if (uid >= 0) return uid
         }.onFailure { e ->
             Logger.d(TAG, "Probe", "getSendingUid unavailable: ${e.javaClass.simpleName}")
         }
@@ -114,15 +117,22 @@ object IpcContract {
 
     /**
      * Verifies whether an incoming IPC broadcast [senderUid] belongs to root, system_server,
-     * the same process, the PixelTweaks app, or a trusted system/launcher package.
+     * the same process, the PixelTweaks app, or (only when [allowLaunchers] is true) a verified
+     * system SystemUI/launcher package.
      *
-     * @param context Context used for [android.content.pm.PackageManager] UID queries.
+     * @param context Context used for [PackageManager] UID queries.
      * @param senderUid Sender UID returned by [resolveSenderUid].
      * @param moduleUid Optional module UID supplied by `XposedModule.getModuleApplicationInfo()`.
+     * @param allowLaunchers True only for sleep requests originating from verified system launchers.
      * @return True if the sender process is authorized; false otherwise.
      */
-    fun isSenderTrusted(context: Context, senderUid: Int, moduleUid: Int = -1): Boolean {
-        if (senderUid <= 0) return false
+    fun isSenderTrusted(
+        context: Context,
+        senderUid: Int,
+        moduleUid: Int = -1,
+        allowLaunchers: Boolean = false,
+    ): Boolean {
+        if (senderUid < 0) return false
         val senderAppId = senderUid % 100000
         val myAppId = Process.myUid() % 100000
         val moduleAppId = if (moduleUid > 0) moduleUid % 100000 else -1
@@ -140,15 +150,20 @@ object IpcContract {
             return true
         }
 
+        if (!allowLaunchers) return false
+
         val pm = context.packageManager ?: return false
         val pkgs = runCatching { pm.getPackagesForUid(senderUid) }
             .onFailure { e -> Logger.e(TAG, "Error", "Failed getPackagesForUid($senderUid)", e) }
-            .getOrNull()
-        return pkgs != null && pkgs.any { it in TRUSTED_BROADCAST_PACKAGES }
+            .getOrNull() ?: return false
+        return pkgs.any { pkg ->
+            (pkg in LAUNCHER_PACKAGES || pkg == SYSTEMUI_PACKAGE) && isVerifiedSystemPackage(pm, pkg)
+        }
     }
 
     /**
      * Registers a process-level settings IPC broadcast receiver protected by [isSenderTrusted].
+     * Launchers are intentionally excluded from updating settings across processes.
      *
      * @param context Target process [Context] (prefers Application Context).
      * @param moduleUid Module package UID, or -1 if unavailable at registration time.
@@ -168,8 +183,8 @@ object IpcContract {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
                     val senderUid = resolveSenderUid(this)
-                    val senderAppId = if (senderUid > 0) senderUid % 100000 else -1
-                    val isTrusted = isSenderTrusted(ctx, senderUid, moduleUid)
+                    val senderAppId = if (senderUid >= 0) senderUid % 100000 else -1
+                    val isTrusted = isSenderTrusted(ctx, senderUid, moduleUid, allowLaunchers = false)
 
                     Logger.d(TAG, "Sync", "Broadcast action=${intent.action}, senderUid=$senderUid (AppId=$senderAppId), trusted=$isTrusted")
 
@@ -206,8 +221,8 @@ object IpcContract {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
                     val senderUid = resolveSenderUid(this)
-                    val senderAppId = if (senderUid > 0) senderUid % 100000 else -1
-                    val isTrusted = isSenderTrusted(ctx, senderUid, moduleUid)
+                    val senderAppId = if (senderUid >= 0) senderUid % 100000 else -1
+                    val isTrusted = isSenderTrusted(ctx, senderUid, moduleUid, allowLaunchers = true)
 
                     Logger.d("DT2S", "Running", "Sleep broadcast senderUid=$senderUid (AppId=$senderAppId), trusted=$isTrusted")
 

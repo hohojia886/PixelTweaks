@@ -52,6 +52,8 @@ object EasyUnlockHook : FeatureHook {
 
     @Volatile internal var pendingCredentialLength = -1
     @Volatile internal var lastEnteredPinLength = -1
+    @Volatile internal var autoConfirmSuspended = false
+    @Volatile internal var pendingLengthToSave = -1
     private val hookedCallbackClasses = ConcurrentHashMap.newKeySet<Class<*>>()
     private val persistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "PXTK_EasyUnlockIo").apply { isDaemon = true }
@@ -76,7 +78,12 @@ object EasyUnlockHook : FeatureHook {
         }
 
         ctx.runtime.onContextReady {
+            val pending = pendingLengthToSave
             applySettingsSnapshot(ctx.settings)
+            if (pending in 4..16) {
+                learnedPinLength = pending
+                saveLearnedLength(pending)
+            }
         }
 
         applyNativeHijack(ctx.module, ctx.classLoader)
@@ -84,11 +91,16 @@ object EasyUnlockHook : FeatureHook {
 
     /** Updates volatile fields directly from [settings]. Exposed for unit tests. */
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
+        val prevEnabled = isEnabled
+        val prevLen = learnedPinLength
         isEnabled = settings.getBoolean(PreferenceKeys.ENABLE_EASY_UNLOCK)
         isBypassActive = settings.getBoolean(PreferenceKeys.ENABLE_EASY_UNLOCK_REBOOT)
         val len = settings.getInt(PreferenceKeys.EXPECTED_PASS_LEN)
-        if (len > 0) {
+        if (len > 0 && pendingLengthToSave !in 4..16) {
             learnedPinLength = len
+        }
+        if (prevEnabled != isEnabled || (len > 0 && len != prevLen)) {
+            autoConfirmSuspended = false
         }
     }
 
@@ -101,12 +113,26 @@ object EasyUnlockHook : FeatureHook {
         learnedPinLength = -1
         pendingCredentialLength = -1
         lastEnteredPinLength = -1
+        autoConfirmSuspended = false
+        pendingLengthToSave = -1
         hookedCallbackClasses.clear()
     }
 
+    /** Returns `true` when [args] omits a userId or targets the primary user (`0`). */
+    internal fun isUserZeroOrUnspecified(args: List<Any?>): Boolean {
+        val userId = args.firstOrNull() as? Int
+        return userId == null || userId == 0
+    }
+
+    /** Returns `true` when Auto PIN Confirm spoofing is allowed for the given invocation [args]. */
+    internal fun shouldSpoofAutoConfirm(args: List<Any?> = emptyList()): Boolean =
+        isEnabled && !autoConfirmSuspended && learnedPinLength > 0 &&
+            (isBypassActive || isFirstUnlockDone) && isUserZeroOrUnspecified(args)
+
     /** Returns `true` if 6-digit PIN auto-confirm spoofing is allowed under Direct-Boot/first-unlock policy. */
-    internal fun shouldSpoofSixDigitPin(): Boolean =
-        isEnabled && learnedPinLength == 6 && (isBypassActive || isFirstUnlockDone)
+    internal fun shouldSpoofSixDigitPin(args: List<Any?> = emptyList()): Boolean =
+        isEnabled && !autoConfirmSuspended && learnedPinLength == 6 &&
+            (isBypassActive || isFirstUnlockDone) && isUserZeroOrUnspecified(args)
 
     /** Verifies whether a LockPatternUtils credential object represents a numeric PIN rather than pattern/password. */
     internal fun isPinCredential(cred: Any?): Boolean {
@@ -151,18 +177,14 @@ object EasyUnlockHook : FeatureHook {
             lpuClass.declaredMethods.filter {
                 it.name == "isAutoPinConfirmEnabled" || it.name == "isAutoPinConfirmSetInSettings"
             }.forEach { m ->
-                module.hookInterceptGuarded(m, health) {
-                    if (isEnabled && learnedPinLength > 0 && (isBypassActive || isFirstUnlockDone)) {
-                        true
-                    } else {
-                        HookProceed
-                    }
+                module.hookInterceptGuarded(m, health) { chain ->
+                    if (shouldSpoofAutoConfirm(chain.args)) true else HookProceed
                 }
             }
 
             lpuClass.declaredMethods.filter { it.name == "getPinLength" }.forEach { m ->
-                module.hookInterceptGuarded(m, health) {
-                    if (isEnabled && learnedPinLength > 0 && (isBypassActive || isFirstUnlockDone)) {
+                module.hookInterceptGuarded(m, health) { chain ->
+                    if (shouldSpoofAutoConfirm(chain.args)) {
                         Logger.i(TAG, "Active", "Spoofed getPinLength -> $learnedPinLength")
                         learnedPinLength
                     } else {
@@ -172,8 +194,8 @@ object EasyUnlockHook : FeatureHook {
             }
 
             lpuClass.declaredMethods.filter { it.name == "userHas6DigitPin" }.forEach { m ->
-                module.hookInterceptGuarded(m, health) {
-                    if (shouldSpoofSixDigitPin()) true else HookProceed
+                module.hookInterceptGuarded(m, health) { chain ->
+                    if (shouldSpoofSixDigitPin(chain.args)) true else HookProceed
                 }
             }
 
@@ -182,7 +204,8 @@ object EasyUnlockHook : FeatureHook {
                 it.name == "checkCredential" || it.name == "verifyCredential" || it.name == "checkPassword"
             }.forEach { m ->
                 module.hook(m).intercept { chain ->
-                    if (!health.isTripped) {
+                    var callCredLength = -1
+                    if (!health.isTripped && isEnabled) {
                         try {
                             val cred = chain.args.find { arg ->
                                 arg != null && (arg is CharSequence || arg is ByteArray || arg.javaClass.simpleName.contains("Credential"))
@@ -190,6 +213,7 @@ object EasyUnlockHook : FeatureHook {
                             if (isPinCredential(cred)) {
                                 val size = getCredentialSize(cred)
                                 if (size > 0) {
+                                    callCredLength = size
                                     pendingCredentialLength = size
                                     Logger.d(TAG, "Active", "Intercepted PIN credential attempt, size=$size")
                                 }
@@ -202,17 +226,22 @@ object EasyUnlockHook : FeatureHook {
                             }
 
                             if (callbackArg != null && hookedCallbackClasses.add(callbackArg.javaClass)) {
+                                val targetPrimaryUser = isUserZeroOrUnspecified(chain.args)
                                 runCatching {
                                     callbackArg.javaClass.declaredMethods.filter {
                                         it.name == "onChecked" || it.name == "onEarlyMatched" || it.name == "onCredentialVerified"
                                     }.forEach { cbMethod ->
                                         val boolIndex = cbMethod.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
                                         module.hookBeforeGuarded(cbMethod, health) { cbChain ->
+                                            if (!isEnabled) return@hookBeforeGuarded
                                             val matched = if (cbMethod.name == "onEarlyMatched") true
                                             else if (boolIndex >= 0) cbChain.args[boolIndex] as? Boolean == true
                                             else false
                                             if (matched && pendingCredentialLength > 0) {
                                                 commitLearnedLength(pendingCredentialLength, "LockPatternUtils Callback")
+                                            } else if (!matched && targetPrimaryUser) {
+                                                autoConfirmSuspended = true
+                                                Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed credential callback")
                                             }
                                             pendingCredentialLength = -1
                                             lastEnteredPinLength = -1
@@ -232,18 +261,22 @@ object EasyUnlockHook : FeatureHook {
 
                     val result = chain.proceed()
 
-                    if (!health.isTripped && result != null && pendingCredentialLength > 0) {
+                    if (!health.isTripped && isEnabled && result != null && callCredLength > 0) {
                         try {
-                            val isSuccess = runCatching {
-                                val resCode = findMethod(result.javaClass, "getResponseCode")?.invoke(result) as? Int
-                                val matched = findMethod(result.javaClass, "isMatched")?.invoke(result) as? Boolean
-                                isCredentialCheckSuccess(result, resCode, matched)
-                            }.onFailure { e ->
-                                Logger.d(TAG, "Probe", "Credential check response object lacked status getters: ${e.message}")
-                            }.getOrDefault(false)
-
-                            if (isSuccess) {
-                                commitLearnedLength(pendingCredentialLength, "LockPatternUtils Return")
+                            val resCode = runCatching {
+                                findMethod(result.javaClass, "getResponseCode")?.invoke(result) as? Int
+                            }.getOrNull()
+                            val matched = runCatching {
+                                findMethod(result.javaClass, "isMatched")?.invoke(result) as? Boolean
+                            }.getOrNull()
+                            val isDefinitiveResponse = result is Boolean || resCode != null || matched != null
+                            if (isDefinitiveResponse) {
+                                if (isCredentialCheckSuccess(result, resCode, matched)) {
+                                    commitLearnedLength(callCredLength, "LockPatternUtils Return")
+                                } else if (isUserZeroOrUnspecified(chain.args)) {
+                                    autoConfirmSuspended = true
+                                    Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed credential check")
+                                }
                                 pendingCredentialLength = -1
                                 lastEnteredPinLength = -1
                             }
@@ -286,6 +319,7 @@ object EasyUnlockHook : FeatureHook {
                         it.name == "verifyPasswordAndUnlock" || it.name == "resetPasswordText"
                     }.forEach { m ->
                         module.hookBeforeGuarded(m, health) { chain ->
+                            if (!isEnabled) return@hookBeforeGuarded
                             val instance = chain.thisObject ?: return@hookBeforeGuarded
                             captureEnteredPinLength(instance, candidateFieldNames, className)
                         }
@@ -295,16 +329,24 @@ object EasyUnlockHook : FeatureHook {
                     clazz.declaredMethods.filter { it.name == "onPasswordChecked" }.forEach { m ->
                         val boolIndex = m.parameterTypes.indexOfFirst { it == Boolean::class.javaPrimitiveType }
                         module.hookBeforeGuarded(m, health) { chain ->
+                            if (!isEnabled) {
+                                lastEnteredPinLength = -1
+                                pendingCredentialLength = -1
+                                return@hookBeforeGuarded
+                            }
                             val instance = chain.thisObject
                             if (instance != null && lastEnteredPinLength <= 0) {
                                 captureEnteredPinLength(instance, candidateFieldNames, className)
                             }
                             val successful = if (boolIndex >= 0) chain.args[boolIndex] as? Boolean == true else false
-                            if (isEnabled && successful) {
+                            if (successful) {
                                 val lengthToSave = if (lastEnteredPinLength > 0) lastEnteredPinLength else pendingCredentialLength
                                 if (lengthToSave > 0) {
                                     commitLearnedLength(lengthToSave, className)
                                 }
+                            } else if (isUserZeroOrUnspecified(chain.args)) {
+                                autoConfirmSuspended = true
+                                Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed Keyguard PIN check")
                             }
                             lastEnteredPinLength = -1
                             pendingCredentialLength = -1
@@ -350,14 +392,14 @@ object EasyUnlockHook : FeatureHook {
         }
     }
 
-    private fun commitLearnedLength(length: Int, source: String) {
-        if (length in 4..16 && length != learnedPinLength) {
+    internal fun commitLearnedLength(length: Int, source: String) {
+        if (length !in 4..16) return
+        autoConfirmSuspended = false
+        isFirstUnlockDone = true
+        if (length != learnedPinLength) {
             learnedPinLength = length
-            isFirstUnlockDone = true
             Logger.i(TAG, "Success", "Learned PIN length: $learnedPinLength (from $source)")
             saveLearnedLength(learnedPinLength)
-        } else if (length in 4..16) {
-            isFirstUnlockDone = true
         }
     }
 
@@ -381,9 +423,11 @@ object EasyUnlockHook : FeatureHook {
     private fun saveLearnedLength(len: Int) {
         val ctx = ProcessRuntime.currentContext
         if (ctx == null) {
+            pendingLengthToSave = len
             Logger.w(TAG, "Save", "Deferred saving learned PIN length=$len: ProcessRuntime context not bound yet")
             return
         }
+        pendingLengthToSave = -1
         persistenceExecutor.execute {
             runCatching {
                 val bundle = Bundle().apply { putInt(PreferenceKeys.EXPECTED_PASS_LEN, len) }

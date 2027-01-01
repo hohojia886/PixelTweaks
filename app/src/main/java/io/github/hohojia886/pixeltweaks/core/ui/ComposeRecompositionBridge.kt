@@ -6,7 +6,6 @@ import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -20,19 +19,31 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class ComposeRecompositionBridge(private val logTag: String) {
 
-    private val stateVersion = AtomicInteger(0)
-    private val trackedRecomposeScopes = Collections.synchronizedList(mutableListOf<WeakReference<Any>>())
+    private data class StateBridge(
+        val state: Any,
+        val getMethod: Method,
+        val setMethod: Method,
+    )
 
-    @Volatile private var composeTriggerState: Any? = null
-    @Volatile private var stateGetValueMethod: Method? = null
-    @Volatile private var stateSetValueMethod: Method? = null
-    @Volatile private var snapshotCompanion: Any? = null
-    @Volatile private var sendApplyNotificationsMethod: Method? = null
-    @Volatile private var composerClass: Class<*>? = null
-    @Volatile private var getRecomposeScopeMethod: Method? = null
-    @Volatile private var recordUsedMethod: Method? = null
-    @Volatile private var setScopeUsedMethod: Method? = null
-    @Volatile private var invalidateScopeMethod: Method? = null
+    private data class SnapshotNotifier(
+        val companion: Any,
+        val sendApplyNotifications: Method,
+    )
+
+    private data class ScopeBridge(
+        val composerClass: Class<*>,
+        val getScope: Method,
+        val recordUsed: Method?,
+        val setScopeUsed: Method?,
+        val invalidate: Method,
+    )
+
+    private val stateVersion = AtomicInteger(0)
+    private val trackedRecomposeScopes = ArrayList<WeakReference<Any>>()
+
+    @Volatile private var stateBridge: StateBridge? = null
+    @Volatile private var snapshotNotifier: SnapshotNotifier? = null
+    @Volatile private var scopeBridge: ScopeBridge? = null
 
     /** Current monotonically increasing trigger version counter. */
     internal val currentVersion: Int
@@ -43,34 +54,26 @@ class ComposeRecompositionBridge(private val logTag: String) {
      *
      * @return True if recomposition can be scheduled; false otherwise.
      */
-    fun isAvailable(): Boolean = composeTriggerState != null || invalidateScopeMethod != null
+    fun isAvailable(): Boolean = stateBridge != null || scopeBridge != null
 
     /** Returns true when the primary SnapshotState trigger was initialized. */
-    internal fun hasStateBridge(): Boolean =
-        composeTriggerState != null && stateGetValueMethod != null && stateSetValueMethod != null
+    internal fun hasStateBridge(): Boolean = stateBridge != null
 
     /** Returns true when the secondary Composer RecomposeScope invalidation bridge was initialized. */
-    internal fun hasScopeBridge(): Boolean =
-        composerClass != null && getRecomposeScopeMethod != null && invalidateScopeMethod != null &&
-            (recordUsedMethod != null || setScopeUsedMethod != null)
+    internal fun hasScopeBridge(): Boolean = scopeBridge != null
 
     /** Clears the secondary RecomposeScope handles to simulate R8 stripping in unit tests. */
     internal fun clearScopeBridgeForTest() {
-        composerClass = null
-        getRecomposeScopeMethod = null
-        recordUsedMethod = null
-        setScopeUsedMethod = null
-        invalidateScopeMethod = null
-        trackedRecomposeScopes.clear()
+        scopeBridge = null
+        synchronized(trackedRecomposeScopes) {
+            trackedRecomposeScopes.clear()
+        }
     }
 
     /** Clears all cached reflective Compose handles and resets the trigger version for unit tests. */
     internal fun resetForTest() {
-        composeTriggerState = null
-        stateGetValueMethod = null
-        stateSetValueMethod = null
-        snapshotCompanion = null
-        sendApplyNotificationsMethod = null
+        stateBridge = null
+        snapshotNotifier = null
         stateVersion.set(0)
         clearScopeBridgeForTest()
     }
@@ -96,9 +99,7 @@ class ComposeRecompositionBridge(private val logTag: String) {
                 if (getMethod != null && setMethod != null) {
                     getMethod.isAccessible = true
                     setMethod.isAccessible = true
-                    composeTriggerState = state
-                    stateGetValueMethod = getMethod
-                    stateSetValueMethod = setMethod
+                    stateBridge = StateBridge(state, getMethod, setMethod)
                     Logger.i(logTag, "Init", "Initialized SystemUI Compose SnapshotState bridge (${state.javaClass.simpleName})")
                 } else {
                     Logger.e(logTag, "Error", "Compose trigger state missing get/set methods on ${state.javaClass.name}")
@@ -120,8 +121,7 @@ class ComposeRecompositionBridge(private val logTag: String) {
             }
             if (companion != null && sendMethod != null) {
                 sendMethod.isAccessible = true
-                snapshotCompanion = companion
-                sendApplyNotificationsMethod = sendMethod
+                snapshotNotifier = SnapshotNotifier(companion, sendMethod)
                 Logger.i(logTag, "Init", "Bound Snapshot.Companion.sendApplyNotifications()")
             }
         }.onFailure { e ->
@@ -152,11 +152,7 @@ class ComposeRecompositionBridge(private val logTag: String) {
                 recUsed?.isAccessible = true
                 setUsed?.isAccessible = true
                 invMethod.isAccessible = true
-                composerClass = cClass
-                getRecomposeScopeMethod = getScope
-                recordUsedMethod = recUsed
-                setScopeUsedMethod = setUsed
-                invalidateScopeMethod = invMethod
+                scopeBridge = ScopeBridge(cClass, getScope, recUsed, setUsed, invMethod)
                 Logger.i(logTag, "Init", "Initialized SystemUI Composer RecomposeScope bridge (${scopeClass.simpleName})")
             } else {
                 Logger.d(logTag, "Probe", "Composer RecomposeScope methods stripped by R8; relying on SnapshotState bridge")
@@ -167,37 +163,60 @@ class ComposeRecompositionBridge(private val logTag: String) {
     }
 
     /**
+     * Registers a scope directly for unit tests exercising re-entrant `invalidate()` calls.
+     */
+    internal fun registerScopeForTest(scope: Any, invalidateMethod: Method) {
+        invalidateMethod.isAccessible = true
+        scopeBridge = ScopeBridge(
+            composerClass = Any::class.java,
+            getScope = invalidateMethod,
+            recordUsed = null,
+            setScopeUsed = null,
+            invalidate = invalidateMethod,
+        )
+        synchronized(trackedRecomposeScopes) {
+            trackedRecomposeScopes.add(WeakReference(scope))
+        }
+    }
+
+    /**
      * Subscribes the currently executing Compose scope to future [trigger] calls.
      * Reads the injected `MutableState` and marks the active `RecomposeScope` as used so it stays invalidatable.
      *
      * @param args Hooked composable invocation arguments containing the live `Composer` instance, if any.
      */
     fun observe(args: List<Any?>) {
-        composeTriggerState?.let { state ->
+        stateBridge?.let { sb ->
             runCatching {
-                stateGetValueMethod?.invoke(state)
+                sb.getMethod.invoke(sb.state)
             }.onFailure { e ->
                 Logger.e(logTag, "Error", "Failed to read Compose trigger state during composition", e)
             }
         }
 
-        val cClass = composerClass ?: return
-        val getScope = getRecomposeScopeMethod ?: return
-
-        val composer = args.firstOrNull { it != null && cClass.isInstance(it) } ?: return
+        val bridge = scopeBridge ?: return
+        val composer = args.firstOrNull { it != null && bridge.composerClass.isInstance(it) } ?: return
         runCatching {
-            val scope = getScope.invoke(composer) ?: return@runCatching
+            val scope = bridge.getScope.invoke(composer) ?: return@runCatching
             // Marking scope as used matches currentRecomposeScope semantics and ensures
             // endRestartGroup() retains the restart lambda for future scope.invalidate() calls.
-            val recUsed = recordUsedMethod
-            if (recUsed != null) {
-                recUsed.invoke(composer, scope)
+            if (bridge.recordUsed != null) {
+                bridge.recordUsed.invoke(composer, scope)
             } else {
-                setScopeUsedMethod?.invoke(scope, true)
+                bridge.setScopeUsed?.invoke(scope, true)
             }
             synchronized(trackedRecomposeScopes) {
-                trackedRecomposeScopes.removeAll { it.get() == null }
-                if (trackedRecomposeScopes.none { it.get() === scope }) {
+                var alreadyTracked = false
+                val iterator = trackedRecomposeScopes.iterator()
+                while (iterator.hasNext()) {
+                    val existing = iterator.next().get()
+                    if (existing == null) {
+                        iterator.remove()
+                    } else if (existing === scope) {
+                        alreadyTracked = true
+                    }
+                }
+                if (!alreadyTracked) {
                     trackedRecomposeScopes.add(WeakReference(scope))
                 }
             }
@@ -213,12 +232,12 @@ class ComposeRecompositionBridge(private val logTag: String) {
      * @param contextInfo Optional diagnostic label appended to the active log line.
      */
     fun trigger(contextInfo: String = "") {
-        composeTriggerState?.let { state ->
+        stateBridge?.let { sb ->
             runCatching {
                 val nextVersion = stateVersion.incrementAndGet()
-                stateSetValueMethod?.invoke(state, nextVersion)
-                snapshotCompanion?.let { companion ->
-                    sendApplyNotificationsMethod?.invoke(companion)
+                sb.setMethod.invoke(sb.state, nextVersion)
+                snapshotNotifier?.let { notifier ->
+                    notifier.sendApplyNotifications.invoke(notifier.companion)
                 }
                 val suffix = if (contextInfo.isNotEmpty()) ", $contextInfo" else ""
                 Logger.i(logTag, "Active", "Triggered Compose SnapshotState recomposition (version=$nextVersion$suffix)")
@@ -227,24 +246,28 @@ class ComposeRecompositionBridge(private val logTag: String) {
             }
         }
 
-        val invalidateMethod = invalidateScopeMethod ?: return
+        val invalidateMethod = scopeBridge?.invalidate ?: return
+        val liveScopes = ArrayList<Any>()
         synchronized(trackedRecomposeScopes) {
             val iterator = trackedRecomposeScopes.iterator()
             while (iterator.hasNext()) {
                 val scope = iterator.next().get()
                 if (scope != null) {
-                    runCatching {
-                        if (invalidateMethod.parameterCount == 0) {
-                            invalidateMethod.invoke(scope)
-                        } else {
-                            invalidateMethod.invoke(scope, null)
-                        }
-                    }.onFailure { e ->
-                        Logger.e(logTag, "Error", "Failed to invalidate Compose RecomposeScope", e)
-                    }
+                    liveScopes.add(scope)
                 } else {
                     iterator.remove()
                 }
+            }
+        }
+        liveScopes.forEach { scope ->
+            runCatching {
+                if (invalidateMethod.parameterCount == 0) {
+                    invalidateMethod.invoke(scope)
+                } else {
+                    invalidateMethod.invoke(scope, null)
+                }
+            }.onFailure { e ->
+                Logger.e(logTag, "Error", "Failed to invalidate Compose RecomposeScope", e)
             }
         }
     }

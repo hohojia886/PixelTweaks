@@ -24,6 +24,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.lang.ref.WeakReference
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -171,7 +172,7 @@ class QsBrightnessHookTest {
         assertFalse(QsBrightnessHook.shouldInjectQqsLayout(listOf(originalTiles, false), splitShade = true))
         assertTrue(QsBrightnessHook.shouldInjectQqsLayout(listOf(originalTiles, false)))
 
-        val cache = mutableMapOf<Any, Any>()
+        val cache = mutableMapOf<Any, WeakReference<Any>>()
         val wrapped = QsBrightnessHook.getOrCreatePrependedSlot(cache, originalTiles, "TestQqs") {
             order.add("brightness")
         }
@@ -182,6 +183,13 @@ class QsBrightnessHookTest {
                 order.add("brightness")
             },
         )
+        assertFalse(QsBrightnessHook.shouldInjectQqsLayout(listOf(wrapped, false)))
+
+        // Toggling auto-brightness while QQS stays enabled must preserve wrappedSlotInstances tracking.
+        ModuleSettings.putForTest(PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER, true)
+        ModuleSettings.putForTest(PreferenceKeys.ENABLE_QS_AUTO_BRIGHTNESS, true)
+        QsBrightnessHook.handleSettingsUpdate(ModuleSettings)
+        assertTrue(QsBrightnessHook.isWrappedSlot(wrapped))
         assertFalse(QsBrightnessHook.shouldInjectQqsLayout(listOf(wrapped, false)))
 
         val invokeMethod = wrapped.javaClass.methods.first { it.name == "invoke" && it.parameterCount == 2 }
@@ -305,5 +313,58 @@ class QsBrightnessHookTest {
         detachMethod.invoke(toggle)
         // Second detach must remain a safe no-op.
         detachMethod.invoke(toggle)
+    }
+
+    @Test
+    fun testSharedQsBrightnessSlotBypassesElementWhenDisabled() {
+        var brightnessInvoked = 0
+        val brightness = object : Function2<Any?, Any?, Unit> {
+            override fun invoke(p1: Any?, p2: Any?) {
+                brightnessInvoked++
+            }
+        }
+        val fakeScope = object {
+            @Suppress("unused")
+            fun Element(a: Any?, b: Any?, c: Any?, d: Any?, e: Any?) {
+                throw AssertionError("Element must not be invoked when QQS brightness is disabled")
+            }
+        }
+        QsBrightnessHook.setComposeHandlesForTest(
+            fn2 = Function2::class.java,
+            unit = Unit,
+            qsScope = fakeScope,
+            sharedKey = Any(),
+        )
+        QsBrightnessHook.isQqsBrightnessEnabled = false
+
+        val shared = QsBrightnessHook.getOrCreateSharedQsBrightnessSlot(brightness)
+        assertNotNull(shared)
+        val invokeMethod = shared.javaClass.methods.first { it.name == "invoke" && it.parameterCount == 2 }
+        invokeMethod.invoke(shared, Any(), 0)
+        assertEquals(1, brightnessInvoked)
+    }
+
+    @Test
+    fun testAutoBrightnessAnimatorClearsOnEndAndSkipsRedundantSync() {
+        Settings.System.putInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+        )
+        val toggle = AutoBrightnessToggleView(context)
+        toggle.performClick()
+
+        val firstAnimator = toggle.activeAnimatorForTest
+        assertNotNull(firstAnimator)
+
+        // Repeating sync(animate = true) for the same state must not replace/restart the animator.
+        toggle.sync(animate = true)
+        assertSame(firstAnimator, toggle.activeAnimatorForTest)
+
+        // Once ended, animator must clear to null and redundant sync(animate = true) must stay idle.
+        firstAnimator.end()
+        assertEquals(null, toggle.activeAnimatorForTest)
+        toggle.sync(animate = true)
+        assertEquals(null, toggle.activeAnimatorForTest)
     }
 }

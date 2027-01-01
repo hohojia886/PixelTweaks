@@ -118,6 +118,24 @@ class ComposeRecompositionBridgeTest {
         job.cancel()
     }
 
+    @Test
+    fun testReentrantObserveDuringInvalidateDoesNotThrowOrDeadlock() {
+        val bridge = ComposeRecompositionBridge("TestCompose")
+        var invalidateCalls = 0
+        val scope = object {
+            @Suppress("unused")
+            fun invalidate() {
+                invalidateCalls++
+                // Re-entering bridge from inside invalidate() must not hit ConcurrentModificationException or deadlock.
+                bridge.registerScopeForTest(Any(), this.javaClass.getMethod("invalidate"))
+            }
+        }
+        bridge.registerScopeForTest(scope, scope.javaClass.getMethod("invalidate"))
+
+        bridge.trigger("reentrant")
+        assertTrue(invalidateCalls == 1)
+    }
+
     private fun noOpApplier() = object : AbstractApplier<Unit>(Unit) {
         override fun insertTopDown(index: Int, instance: Unit) {}
         override fun insertBottomUp(index: Int, instance: Unit) {}

@@ -112,4 +112,38 @@ class EasyUnlockHookTest {
         assertTrue(EasyUnlockHook.isPinCredential("0451".toByteArray()))
         assertFalse(EasyUnlockHook.isPinCredential("ab12".toByteArray()))
     }
+
+    @Test
+    fun testWorkProfileAndSuspendedAutoConfirmReturnFalseAndRecoverOnSuccess() {
+        EasyUnlockHook.isEnabled = true
+        EasyUnlockHook.learnedPinLength = 6
+        EasyUnlockHook.isBypassActive = true
+
+        assertTrue(EasyUnlockHook.shouldSpoofAutoConfirm(emptyList()))
+        assertTrue(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
+        assertFalse(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(10)))
+        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(10)))
+
+        EasyUnlockHook.autoConfirmSuspended = true
+        assertFalse(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
+        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(0)))
+
+        EasyUnlockHook.commitLearnedLength(6, "TestSuccess")
+        assertFalse(EasyUnlockHook.autoConfirmSuspended)
+        assertTrue(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
+    }
+
+    @Test
+    fun testDeferredPinLengthSaveIsPreservedAcrossStaleSettingsSnapshot() {
+        // ProcessRuntime.currentContext is null in unit tests, so save is deferred.
+        EasyUnlockHook.commitLearnedLength(8, "DirectBoot")
+        assertEquals(8, EasyUnlockHook.learnedPinLength)
+        assertEquals(8, EasyUnlockHook.pendingLengthToSave)
+
+        ModuleSettings.putForTest(PreferenceKeys.ENABLE_EASY_UNLOCK, true)
+        ModuleSettings.putForTest(PreferenceKeys.EXPECTED_PASS_LEN, 4)
+        EasyUnlockHook.applySettingsSnapshot(ModuleSettings)
+
+        assertEquals(8, EasyUnlockHook.learnedPinLength)
+    }
 }
