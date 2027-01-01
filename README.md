@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**Version:** v1.4.7  
+**Version:** v1.4.8  
 **Target:** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 **Language:** **English** | [繁體中文 (Traditional Chinese)](README_ZHT.md)
@@ -28,13 +28,13 @@ A professional, high-performance Xposed module tailored specifically for Google 
   <em>(Click any image to view full size)</em>
 </p>
 
-## ✨ Features (v1.4.7)
+## ✨ Features (v1.4.8)
 
 ### 📶 Status Bar
 - **Status Bar Battery Percent**: Displays clean text battery percentage (e.g. `100%`) at the far-right of the status bar, suppressing stock Android 17 Compose status bar battery icons (`UnifiedBatteryKt`) while preserving the Quick Settings Shade Header battery and matching Clock typography, tint, feature-gated charging pulse, and cached SystemUI styling.
-- **Camera Hole Energy Ring**: Hardware-accelerated battery energy ring rendered around the front camera cutout (`DisplayCutout` cached from `onApplyWindowInsets`) featuring threshold colors, 3s unlock neon glow surge, <10% per-minute breathing pulse, 3s charging HSV rainbow gradient, Battery Saver orange (`#FF9500`), unified 33 ms LTPO frame-rate pacer, offset & stroke sliders, "Show Only While Charging", screen-off pause, and automatic landscape hiding.
+- **Camera Hole Energy Ring**: Hardware-accelerated battery energy ring rendered around the front camera cutout (`DisplayCutout` cached from `onApplyWindowInsets`) featuring threshold colors, 3s unlock neon glow surge, <10% per-minute breathing pulse, 3s charging HSV rainbow gradient, Battery Saver orange (`#FF9500`), unified 33 ms LTPO frame-rate pacer, offset & stroke sliders, "Show Only While Charging", lazy overlay mounting only while enabled with clean detach on disable, screen-off pause, and automatic landscape hiding.
 - **Network Traffic Indicator**: Real-time upload/download speed monitor (`B`, `K`, `M`, `G`) in the status bar with automatic tint syncing, `tnum` width caching (zero per-second `requestLayout()`), `ConnectivityManager` offline pause, `Keyguard` sleep pause with instant `USER_PRESENT` resume, and configurable interval, font size, and auto-hide threshold.
-- **Hide VPN Icon**: Suppresses the persistent system VPN key icon across Android 17 Compose (`SystemStatusIconsViewModelImpl` + `VpnIconViewModel` with instant `ComposeRecompositionBridge` updates) and legacy controllers while strictly excluding third-party app notifications (such as AdGuard).
+- **Hide VPN Icon**: Suppresses the persistent system VPN key icon natively across Android 17 Compose (`SystemStatusIconsViewModelImpl` + `VpnIconViewModel` with cached slot extractors and instant `ComposeRecompositionBridge` updates) while strictly excluding third-party app notifications (such as AdGuard).
 
 ### 🧩 Interface & Quick Settings
 - **Clear All Button**: Adds a native-style "Clear all" button (or floating tablet pill) across Pixel Launcher Recents views (`WeakReference` multi-instance tracking with cached Launcher resources).
@@ -43,21 +43,21 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Auto-Brightness Button**: Adds a Material 3 morphing adaptive-brightness toggle beside the brightness slider (tap to toggle, long-press to open Display Settings, programmatic vector icon with zero module-resource dependency, auto-hidden on mirrored drag overlays).
 - **Pin Ongoing Notifications**: Marks ongoing notifications non-dismissable via `StatusBarNotification#isNonDismissable()` so active notifications cannot be accidentally swiped away.
 - **Lockscreen Charging Details**: Appends live wattage, voltage, current (in Amps), and temperature (`W • V • A • °C`) directly beneath the native bottom lockscreen charging indication text without requiring Root or background polling, automatically relaxing `TextView.maxLines` while active and restoring stock limits when disabled.
-- **Tablet Mode**: Dynamically calculates (`maximumWindowMetrics`) and applies target display density (`sw >= 600dp`) for tablet UI layout via `system_server`.
+- **Tablet Mode**: Dynamically calculates (`maximumWindowMetrics`, safely clamped to `[120, 640]` DPI) and applies target display density (`sw >= 600dp`) via `system_server` `IWindowManager` with an independent `Settings.Secure` fallback.
 
 ### 🎨 Gestures & Interactions
-- **Double Tap Launcher**: Double-tap workspace empty space to sleep (cancels on drag/multi-touch).
-- **Double Tap Lockscreen**: Double-tap lockscreen area to sleep (with live Bouncer state inspection, typing guard, and wake guard).
+- **Double Tap Launcher**: Double-tap workspace empty space via widget-safe `onTouchEvent` with tap-timeout guards to sleep (cancels on drag/multi-touch).
+- **Double Tap Lockscreen**: Double-tap lockscreen area to sleep (with full Bouncer hide/reset tracking, typing guard, and wake guard).
 - **Double Tap Status Bar**: Double-tap status bar to sleep (with drag-slop & wake guards).
 
 ### 🛡️ System & Security
 - **Unrestricted Screenshots**: Bypasses `FLAG_SECURE`, Android 14+ screenshot detection delivery (`ScreenCaptureObserver#onScreenCaptured` / `notifyScreenshotListeners`), and Android 15+ screen-recording visibility callbacks (`WindowManagerImpl#addScreenRecordingCallback`, `ScreenRecordingCallbacks#notifyCallbacks`, and `ScreenRecordingCallbackController`) across apps (`SurfaceControl.Builder`) and `system_server` (`WindowManagerService` / short-circuited `WindowState#isSecureLocked`).
-- **Easy Unlock**: Automatically confirms PIN entry once learned PIN length matches (`isPin()` verified, DE storage backed with async IPC saves, and cross-process key/range protection), plus optional immediate post-boot bypass.
+- **Easy Unlock**: Automatically confirms PIN entry once learned PIN length matches (`isPin()` verified, wrong-PIN lockout suspension, primary-user scoping, verified-SystemUI DE storage backed with async IPC saves, and cross-process key/range protection), plus optional immediate post-boot bypass.
 - **Allow App Downgrade**: Install older APKs over newer versions without losing data (monotonic 3-minute auto-reset).
-- **Bypass Signature Verification**: Zero-overhead-idle, install-scoped signature verification bypass using monotonic 3-minute timeout tracking and session cleanup to switch cleanly between differently signed builds.
+- **Bypass Signature Verification**: Zero-overhead-idle, session-scoped signature verification bypass using monotonic 3-minute timeout tracking, active timestamp preservation, and fail-closed suspend guarding to switch cleanly between differently signed builds.
 
 ### 🔋 Battery Info
-- **Show Battery Info**: Displays 18 hardware and real-time sysfs battery metrics (power, voltage, current, charge cycles, rated/estimated capacity health, temperature, internal resistance, manufacture date & age, serial number, and max charging limits) polled foreground-only every 2s via a zero-fork root shell built-in loop with 3s timeout (**requires Root**).
+- **Show Battery Info**: Displays 18 hardware and real-time sysfs battery metrics (power, voltage, current, charge cycles, rated/estimated capacity health, temperature incl. `<= 0°C`, internal resistance, manufacture date & age, serial number, and max charging limits) polled foreground-only every 2s into an isolated `batteryData` `StateFlow` via a stderr-discarding, exit/delimiter-verified, cancellable zero-fork root shell loop (**requires Root**).
 
 ### 🐞 Debug Logging (Debug Builds Only)
 - **Master Logging & Category Filters**: Standardized `PXTK_` lazy-lambda logging system with zero string allocation overhead when disabled and independent filters for `Security`, `Interface`, `Gestures`, and `QuickSettings`.
@@ -66,12 +66,12 @@ A professional, high-performance Xposed module tailored specifically for Google 
 - **Per-App Language Selection**: Native Android 13+ language switcher supporting 18 Pixel market languages.
 - **System Build Number**: Displays current firmware `Build.DISPLAY`.
 
-## 🏗️ Architecture (v1.4.7)
+## 🏗️ Architecture (v1.4.8)
 
 PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.pixeltweaks`:
-- **`core/`**: Single-shot Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & immutable-safe guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) including `hookAfterTransformGuarded`), multi-anchor context & DE-retry runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + DE `deRev >= currentRevision` reconciliation), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), and shared Compose/View/Battery utilities (`core/ui/`).
+- **`core/`**: Single-shot Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & immutable-safe guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) including `hookAfterTransformGuarded`), multi-anchor context & scoped DE-retry runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + monotonic-guarded DE reconciliation), `FLAG_SYSTEM`-verified [`IpcContract`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/IpcContract.kt) & [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), lock-free [`ComposeRecompositionBridge`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ui/ComposeRecompositionBridge.kt), and shared UI/Battery utilities (`core/ui/`).
 - **`features/`**: Isolated `FeatureHook` implementations organized by domain (`battery/` incl. `LockscreenChargingHook`, `statusbar/`, `launcher/`, `gestures/`, `quicksettings/` incl. `QsBrightnessHook`, `AutoBrightnessToggleView` & `OngoingNotificationPinHook`, `security/`).
-- **`app/`**: Companion UI & IPC host (`PixelTweaksApp`, singleton [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt), singleton [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt), Direct-Boot [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt), [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt), MVVM+UDF `presentation/`, and Material 3 Compose `ui/`).
+- **`app/`**: Companion UI & IPC host (`PixelTweaksApp`, singleton [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt), single-source DE [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt) with one-time CE→DE migration & async saves, Direct-Boot role-restricted [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt), non-exported `BOOT_COUNT`-gated [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt), MVVM+UDF `presentation/`, and lean Material 3 Compose `ui/` using `material-icons-core` + in-repo `AppIcons` with minimal R8 `XposedEntry` shrinking).
 
 ### 🔄 LSPosed vs. Vector: Settings Synchronization & Lifecycle Differences
 
@@ -94,7 +94,7 @@ Although both LSPosed and Vector implement `libxposed` API 102, their internal p
 - **Static Scope**: `android` (System Framework), `com.android.systemui`, and Pixel Launcher.
 
 ### Install
-1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.7-debug.apk` or `pixel-tweaks-v1.4.7-release.apk`.
+1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.8-debug.apk` or `pixel-tweaks-v1.4.8-release.apk`.
 2. Install the APK and enable PixelTweaks in your Xposed manager.
 3. Open **PixelTweaks** once (especially on **LSPosed** or after switching frameworks) to clear Android `STOPPED` state and synchronize both DE settings and `RemotePreferences`.
 4. Reboot your device.
