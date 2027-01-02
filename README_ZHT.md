@@ -43,7 +43,7 @@
 - **強制關閉 Wi-Fi**：繞過「暫停 Wi-Fi」機制，切換關閉時立即執行完全關閉（`setWifiEnabled(false)`）。
 - **首次下拉顯示亮度條（QQS）**：於第一次下拉通知欄時直接在兩列快捷磁貼上方顯示 Android 17 原生亮度條（覆蓋 `QSFragmentCompose` 與 `SceneContainer` 雙管線，與展開 QS 共用同一元素鍵值滑順過渡，支援即時 Compose 重組與關閉時還原原始 slot，並在 Split Shade／Tablet 模式下自動退讓）。
 - **自動亮度按鈕**：於亮度條右側新增 Material 3 變形動畫自動亮度切換鈕（點擊切換、長按開啟顯示設定、程式繪製向量圖示免模組資源依賴，並於拖曳鏡像預覽時自動隱藏）。
-- **禁止誤滑常駐通知**：透過 `StatusBarNotification#isNonDismissable()` 將進行中的常駐通知標記為不可清除，防止意外滑動移除，並透過獨立熔斷器保護的 `DismissibilityCoordinator` 即時刷新讓開關切換立即套用至既有通知。
+- **禁止誤滑常駐通知**：於滑動與查詢當下即時評估常駐通知可滑除狀態（掛鉤 `ExpandableNotificationRow` 與獨立熔斷器保護的 `NotificationDismissibilityProviderImpl`，僅在兩者皆不可用時退回 `StatusBarNotification#isNonDismissable()`），開關切換立即零延遲生效於單一通知、群組與通知組合。
 - **鎖屏即時充電詳情**：免 Root、零背景輪詢，直接於鎖屏底部原生充電提示文字下方換行顯示即時功率、電壓、電流（單位 `A`）與電池溫度（`W • V • A • °C`），啟用時自動放寬 `TextView.maxLines` 避免截斷並於關閉時還原原始上限。
 - **Tablet 模式**：透過 `maximumWindowMetrics` 動態計算並安全限制 DPI 於 `[120, 640]`，經 `system_server` `IWindowManager` 套用全系統平板版型密度（`sw >= 600dp`），並具備獨立 `Settings.Secure` fallback。
 

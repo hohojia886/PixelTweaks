@@ -88,7 +88,7 @@ object BroadcastSender {
                     null -> Unit
                 }
             }
-            addFlags(FLAG_RECEIVER_INCLUDE_BACKGROUND)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND or FLAG_RECEIVER_INCLUDE_BACKGROUND)
         }
 
         val options = IpcContract.makeBroadcastOptions()
@@ -130,7 +130,7 @@ object BroadcastSender {
             if (revision > 0L) {
                 putExtra(PreferenceKeys.PREFS_REVISION, revision)
             }
-            addFlags(FLAG_RECEIVER_INCLUDE_BACKGROUND)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND or FLAG_RECEIVER_INCLUDE_BACKGROUND)
         }
 
         val options = IpcContract.makeBroadcastOptions()

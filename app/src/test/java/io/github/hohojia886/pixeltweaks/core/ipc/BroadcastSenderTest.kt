@@ -2,6 +2,7 @@ package io.github.hohojia886.pixeltweaks.core.ipc
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -44,6 +45,9 @@ class BroadcastSenderTest {
 
         assertEquals(IpcContract.TARGET_BROADCAST_PACKAGES.size, syncIntents.size)
         assertEquals(IpcContract.TARGET_BROADCAST_PACKAGES, syncIntents.mapNotNull { it.`package` }.toSet())
+        syncIntents.forEach { intent ->
+            assertTrue((intent.flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
+        }
 
         val sysUiIntent = syncIntents.first { it.`package` == IpcContract.SYSTEMUI_PACKAGE }
         assertTrue(sysUiIntent.hasExtra(PreferenceKeys.ENABLE_CLEAR_ALL))
@@ -65,6 +69,7 @@ class BroadcastSenderTest {
         assertEquals(1, recent.size)
         assertEquals(IpcContract.SYSTEMUI_PACKAGE, recent.first().`package`)
         assertEquals(12L, recent.first().getLongExtra(PreferenceKeys.PREFS_REVISION, -1L))
+        assertTrue((recent.first().flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
     }
 
     @Test
@@ -77,6 +82,7 @@ class BroadcastSenderTest {
         recent.forEach { intent ->
             assertEquals(PreferenceKeys.ENABLE_EASY_UNLOCK, intent.getStringExtra(PreferenceKeys.EXTRA_KEY))
             assertTrue(intent.getBooleanExtra(PreferenceKeys.EXTRA_VALUE, false))
+            assertTrue((intent.flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
         }
     }
 }

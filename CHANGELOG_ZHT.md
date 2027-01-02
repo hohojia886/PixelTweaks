@@ -6,7 +6,7 @@
   - 強化 `PackageManagerHook`：雙開關切換時保留既有活躍時間戳、強制處理 `-1L` 逾期標記、將 `lastInstallSessionTime` 嚴格限縮並於會話結束時清理，並在 suspend Hook 數量為 `0` 時採 fail-closed 返回。
 - 🎨 **Compose、快捷設定與 SystemUI 穩定性修復**：
   - 修正 `QsBrightnessHook` 中 `WeakHashMap` value→key 強引用循環與即時切換重複包裝問題，新增關閉時還原原始 slot（`slotOrigins` / `unwrapSlot`）、外層版面與代理 `composeBridge` 觀察、平衡 Compose replace group（`GROUP_QQS_BRIGHTNESS`、`GROUP_QS_SHARED_ON`/`OFF`）、`onContextReady` 同步、熱路徑反射／資源快取，並以 `createLambdaProxy` 收斂代理建立。
-  - 為 `OngoingNotificationPinHook` 新增獨立熔斷器（`OngoingNotificationPin-Refresh`）保護的 `DismissibilityCoordinator` / `NotifPipeline` / `ShadeListBuilder` 即時刷新，切換開關時無須等待新通知即可立即更新 SystemUI 快取的通知可滑除狀態。
+  - 將 `OngoingNotificationPinHook` 改為滑動與查詢當下即時評估（掛鉤 `ExpandableNotificationRow#canViewBeDismissed`/`canExpandableViewBeDismissed` 並去最佳化呼叫端，搭配獨立熔斷器 `OngoingNotificationPin-Provider` 保護的 `NotificationDismissibilityProviderImpl#isDismissable` 與 `NotifCollection` 查詢，`StatusBarNotification#isNonDismissable()` 僅作為退回備援），避免污染 `nonDismissableEntryKeys` 快取使關閉開關立即零延遲生效；同時為 `BroadcastSender` 設定同步與更新廣播補上 `Intent.FLAG_RECEIVER_FOREGROUND`。
   - 消除 `AutoBrightnessToggleView` 每幀 Binder IPC 與動畫重啟動風暴（`androidViewUpdateSlot` 改為空操作、提升 `PathInterpolator` 並於動畫結束時清空 `animator`）。
   - 修復 `ComposeRecompositionBridge` 鎖順序死鎖風險（於鎖內快照後在鎖外呼叫 `invalidate()`）並改採不可變物件原子發佈反射句柄。
   - 將 `HideVpnIconHook` 精簡為 Android 17 原生 Compose 架構（`SystemStatusIconsViewModelImpl` + `VpnIconViewModel`）並快取 slot extractor，移除過時 Pre-Compose View/Controller 勾點與 Layer C 掃描。
@@ -24,7 +24,7 @@
   - 移除 `material-icons-extended` 與 `com.google.android.material:material`，改用精簡內建 `AppIcons`、`material-icons-core` 與 `Theme.AppCompat.DayNight.NoActionBar`（Release APK 縮減約 26% / 937 KiB）。
   - 刪除死碼與冗餘資源／依賴（`ViewHierarchyUtils`、未使用的 `Logger` 多載與非 lambda `inline`、退役的 `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` 鍵值、`SettingsEvent.RefreshBatteryInfo`、未使用的 XML 主題／圖檔／色彩與 `espresso-core`）。
   - 簡化 `.github/workflows/build.yml` 為快取 `~/.m2/repository/org/robolectric` 搭配 `-Drobolectric.dependency.repo.url`，移除寫死的 SDK 34 SHA-512 預抓腳本。
-  - 擴充單元測試至 `37` suites、`179` 項全數通過（新增 `IpcContractTest`、`StatusBarTintManagerTest`、`TabletModeDpiControllerTest`）。
+  - 擴充單元測試至 `37` suites、`180` 項全數通過（新增 `IpcContractTest`、`StatusBarTintManagerTest`、`TabletModeDpiControllerTest`）。
 
 ### v1.4.7
 - 📌 **禁止誤滑常駐通知（Pin Ongoing Notifications）**：
