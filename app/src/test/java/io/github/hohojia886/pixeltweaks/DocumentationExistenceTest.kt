@@ -9,8 +9,6 @@ class DocumentationExistenceTest {
     @Test
     fun testAllMarkdownDocumentsExist() {
         val docs = listOf(
-            "Comments.md",
-            "Logger.md",
             "README.md",
             "README_ZHT.md",
             "ChangeLogs.md",

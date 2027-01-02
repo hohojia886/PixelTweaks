@@ -24,13 +24,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Prevents ongoing notifications from being accidentally swiped away in SystemUI.
- *
- * Evaluates dismissibility live at swipe/query time via `ExpandableNotificationRow` and
- * `NotificationDismissibilityProviderImpl` hooks without mutating AOSP's cached
- * `nonDismissableEntryKeys` set, so toggling OFF makes ongoing notifications immediately
- * swipeable with zero delay. Falls back to `StatusBarNotification#isNonDismissable()` only when
- * neither SystemUI live hook target is available.
+ * Evaluates ongoing notification dismissibility live at swipe/query time so toggling OFF never
+ * waits for `ShadeListBuilder.buildList()` or poisons `nonDismissableEntryKeys`.
  */
 object OngoingNotificationPinHook : FeatureHook {
 
@@ -66,12 +61,6 @@ object OngoingNotificationPinHook : FeatureHook {
     private val stringArgMethodCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
     private val fieldCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
 
-    /**
-     * Installs zero-delay live dismissibility hooks on SystemUI row and provider classes, falling
-     * back to `StatusBarNotification#isNonDismissable()` only if neither live layer is available.
-     *
-     * @param ctx Active SystemUI [HookContext].
-     */
     override fun onHook(ctx: HookContext) {
         if (!isHooked.compareAndSet(false, true)) {
             Logger.d(TAG, "Skipped", "OngoingNotificationPinHook already installed in ${ctx.packageName}")
@@ -92,6 +81,7 @@ object OngoingNotificationPinHook : FeatureHook {
         val rowHooked = installRowDismissibilityHooks(ctx.module, ctx.classLoader, health)
         val providerHooked = installProviderDismissibilityHooks(ctx.module, ctx.classLoader)
 
+        // Fallback only when neither live layer exists; hooking isNonDismissable() otherwise poisons cached keys.
         if (!rowHooked && !providerHooked) {
             val method = findMethod(StatusBarNotification::class.java, "isNonDismissable")
             if (method == null) {
@@ -105,7 +95,6 @@ object OngoingNotificationPinHook : FeatureHook {
         }
     }
 
-    /** Processes live preference updates; subsequent swipe/query checks read [isEnabled] directly. */
     internal fun handleSettingsUpdate(settings: ModuleSettings) {
         val prev = isEnabled
         applySettingsSnapshot(settings)
@@ -113,53 +102,24 @@ object OngoingNotificationPinHook : FeatureHook {
         Logger.i(TAG, "Sync", "Setting [enable_pin_ongoing_notifications] updated to $isEnabled")
     }
 
-    /**
-     * Evaluates live row dismissibility for `ExpandableNotificationRow`.
-     *
-     * @param row Target `ExpandableNotificationRow` instance.
-     * @param originalResult Return value produced by the original SystemUI method.
-     * @return `false` when enabled and [row] (or any attached descendant) is ongoing; otherwise [originalResult].
-     */
     internal fun evaluateRowDismissable(row: Any?, originalResult: Any?): Any? {
         if (!isEnabled || originalResult != true || row == null) return originalResult
         return if (isOngoingRow(row)) false else originalResult
     }
 
-    /**
-     * Evaluates live provider dismissibility for `NotificationDismissibilityProviderImpl#isDismissable`.
-     * Supports both Android 16+ `String` key arguments (via `NotifCollection` lookup) and Android 15
-     * direct `NotificationEntry` arguments.
-     *
-     * @param target Entry key (`String`) or `NotificationEntry` passed to `isDismissable`.
-     * @param originalResult Return value produced by the original SystemUI method.
-     * @return `false` when enabled and the entry (or any descendant) is ongoing; otherwise [originalResult].
-     */
     internal fun evaluateProviderDismissable(target: Any?, originalResult: Any?): Any? {
-        if (!isEnabled || originalResult != true || target == null) return originalResult
-        val entry = if (target is String) {
-            resolveEntryByKey(target) ?: return originalResult
-        } else {
-            target
-        }
+        if (!isEnabled || originalResult != true) return originalResult
+        val key = target as? String ?: return originalResult
+        val entry = resolveEntryByKey(key) ?: return originalResult
         return if (isOngoingPipelineEntry(entry)) false else originalResult
     }
 
-    /**
-     * Fallback evaluator used only when neither live row nor provider hooks could be installed.
-     *
-     * @param thisObject Receiver instance passed to `isNonDismissable()`.
-     * @param originalResult Return value produced by the original framework method.
-     * @return `true` when enabled for an ongoing [StatusBarNotification], otherwise [originalResult].
-     */
     internal fun evaluateNonDismissable(thisObject: Any?, originalResult: Any?): Any? {
         if (!isEnabled || originalResult == true) return originalResult
         val sbn = thisObject as? StatusBarNotification ?: return originalResult
         return if (sbn.isOngoing) true else originalResult
     }
 
-    /**
-     * Determines whether a notification row or any of its attached child rows represents an ongoing notification.
-     */
     internal fun isOngoingRow(
         row: Any,
         depth: Int = 0,
@@ -172,15 +132,11 @@ object OngoingNotificationPinHook : FeatureHook {
             if ((invokeZeroArg(adapter, "getSbn") as? StatusBarNotification)?.isOngoing == true) {
                 return true
             }
+            // Required for BundleEntryAdapter where getSbn() is null and children live under entry.
             val backingEntry = invokeZeroArg(adapter, "getEntry") ?: readField(adapter, "entry")
             if (backingEntry != null && isOngoingPipelineEntry(backingEntry, depth + 1, visited)) {
                 return true
             }
-        }
-
-        val legacyEntry = invokeZeroArg(row, "getEntry") ?: readField(row, "mEntry")
-        if (legacyEntry != null && isOngoingPipelineEntry(legacyEntry, depth + 1, visited)) {
-            return true
         }
 
         val attachedChildren = invokeZeroArg(row, "getAttachedChildren") as? List<*>
@@ -195,10 +151,7 @@ object OngoingNotificationPinHook : FeatureHook {
         return false
     }
 
-    /**
-     * Determines whether a pipeline entry (`NotificationEntry`, `GroupEntry`, `BundleEntry`, or
-     * [StatusBarNotification]) represents or contains an ongoing notification.
-     */
+    // Traverses downward only so normal sibling notifications inside a group stay dismissable.
     internal fun isOngoingPipelineEntry(
         entry: Any,
         depth: Int = 0,
@@ -236,17 +189,14 @@ object OngoingNotificationPinHook : FeatureHook {
         return false
     }
 
-    /** Updates volatile state directly from [settings]. Exposed for unit tests. */
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
         isEnabled = settings.getBoolean(PreferenceKeys.ENABLE_PIN_ONGOING_NOTIFICATIONS)
     }
 
-    /** Injects a `NotifCollection` instance for deterministic unit testing. */
     internal fun setNotifCollectionForTest(collection: Any?) {
         notifCollectionRef = collection?.let { WeakReference(it) }
     }
 
-    /** Resets singleton state and reflection caches for unit test isolation. */
     internal fun resetForTest() {
         isHooked.set(false)
         isEnabled = false
@@ -275,6 +225,7 @@ object OngoingNotificationPinHook : FeatureHook {
 
         val canExpandableMethod = findMethod(rowClass, "canExpandableViewBeDismissed")
         if (canExpandableMethod != null) {
+            // Prevent ART from inlining canViewBeDismissed() into canExpandableViewBeDismissed().
             module.safeDeoptimize(canExpandableMethod, TAG)
             module.hookAfterTransformGuarded(canExpandableMethod, health) { chain, result ->
                 evaluateRowDismissable(chain.thisObject, result)
@@ -307,7 +258,7 @@ object OngoingNotificationPinHook : FeatureHook {
         var hookedCount = 0
 
         providerClass.declaredMethods
-            .filter { it.name == "isDismissable" && it.parameterCount == 1 }
+            .filter { it.name == "isDismissable" && it.parameterCount == 1 && it.parameterTypes[0] == String::class.java }
             .forEach { method ->
                 module.hookAfterTransformGuarded(method, providerHealth) { chain, result ->
                     evaluateProviderDismissable(chain.args.firstOrNull(), result)

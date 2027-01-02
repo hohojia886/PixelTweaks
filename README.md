@@ -81,11 +81,9 @@ Although both LSPosed and Vector implement `libxposed` API 102, their internal p
 - **PixelTweaks `v1.4.4+` Multi-Channel Sync**: Combines live `RemotePreferences` listeners, explicit package-targeted broadcasts (`RECEIVER_EXPORTED` system event hub + `<queries>` manifest declarations), and Direct-Boot `RemotePrefProvider` DE reconciliation (`deRev >= currentRevision`) backed by automatic scheduled (`1.5s` / `5s` / `12s`), `Application#onCreate`, and `ACTION_USER_PRESENT` unlock retries inside `ProcessRuntime`, plus an immediate full-settings broadcast when `XposedService` binds.
 - **User Recommendation**: Especially when running **LSPosed** (or after switching frameworks between LSPosed and Vector), open **PixelTweaks** once after installing or updating to clear Android `STOPPED` state and synchronize both DE storage and `RemotePreferences` before rebooting.
 
-## 📝 Changelog & Standards
+## 📝 Changelog
 
 - Changelog: [ChangeLogs.md](ChangeLogs.md) ([繁體中文](CHANGELOG_ZHT.md))
-- Code documentation standard: [Comments.md](Comments.md)
-- Logging standard: [Logger.md](Logger.md)
 
 ## 🛠️ Requirements & Installation
 

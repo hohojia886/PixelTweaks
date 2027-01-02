@@ -22,7 +22,7 @@
 - 📦 **APK 瘦身、R8 最佳化、測試與 CI 清理**：
   - 將 `proguard-rules.pro` 寬鬆整包 `-keep` 規則收斂為最小 `XposedEntry` keep 規則（保留 `onModuleLoaded`、`onSystemServerStarting`、`onPackageReady`）。
   - 移除 `material-icons-extended` 與 `com.google.android.material:material`，改用精簡內建 `AppIcons`、`material-icons-core` 與 `Theme.AppCompat.DayNight.NoActionBar`（Release APK 縮減約 26% / 937 KiB）。
-  - 刪除死碼與冗餘資源／依賴（`ViewHierarchyUtils`、未使用的 `Logger` 多載與非 lambda `inline`、退役的 `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` 鍵值、`SettingsEvent.RefreshBatteryInfo`、未使用的 XML 主題／圖檔／色彩與 `espresso-core`）。
+  - 刪除死碼與冗餘資源／依賴／文件（`ViewHierarchyUtils`、未使用的 `Logger` 多載與非 lambda `inline`、退役的 `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` 鍵值、`SettingsEvent.RefreshBatteryInfo`、未使用的 XML 主題／圖檔／色彩、`espresso-core`、`Comments.md` 與 `Logger.md`）。
   - 簡化 `.github/workflows/build.yml` 為快取 `~/.m2/repository/org/robolectric` 搭配 `-Drobolectric.dependency.repo.url`，移除寫死的 SDK 34 SHA-512 預抓腳本。
   - 擴充單元測試至 `37` suites、`180` 項全數通過（新增 `IpcContractTest`、`StatusBarTintManagerTest`、`TabletModeDpiControllerTest`）。
 

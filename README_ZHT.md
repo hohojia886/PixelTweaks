@@ -83,11 +83,9 @@ PixelTweaks 採用清楚的三層式模組化架構：
 - **PixelTweaks `v1.4.4+` 多通道對帳設計**：同時結合 `RemotePreferences` 即時監聽、帶 `<queries>` 權限的定向 IPC 廣播，以及 Direct-Boot `RemotePrefProvider` DE 權威對帳（`deRev >= currentRevision`）；若啟動早期 Provider 尚未就緒，`ProcessRuntime` 會透過延遲排程（`1.5s` / `5s` / `12s`）、`Application#onCreate` 與 `ACTION_USER_PRESENT` 解鎖事件自動重試對帳，且 `XposedService` 一綁定即主動補發全量同步廣播。
 - **使用建議**：尤其在 **LSPosed** 環境下（或於 LSPosed 與 Vector 之間切換框架、更新模組後），請**先開啟一次 PixelTweaks App** 再重開機，以清除系統 `STOPPED` 狀態並確保 DE 儲存與 `RemotePreferences` 雙軌皆完成同步。
 
-## 📝 更新日誌與規範
+## 📝 更新日誌
 
 - 更新日誌：[CHANGELOG_ZHT.md](CHANGELOG_ZHT.md)（[English](ChangeLogs.md)）
-- 程式碼註解規範：[Comments.md](Comments.md)
-- 日誌規範：[Logger.md](Logger.md)
 
 ## 🛠️ 需求與安裝
 

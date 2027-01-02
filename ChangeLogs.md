@@ -22,7 +22,7 @@
 - 📦 **APK Size, R8 Optimization, Tests & CI Cleanup**:
   - Replaced blanket package R8 `-keep` rules with a minimal `XposedEntry` keep rule (`onModuleLoaded`, `onSystemServerStarting`, `onPackageReady`).
   - Replaced `material-icons-extended` and `com.google.android.material:material` with minimal in-repo `AppIcons`, `material-icons-core`, and `Theme.AppCompat.DayNight.NoActionBar` (shrinking the Release APK by ~26% / ~937 KiB).
-  - Removed dead code and unused assets/dependencies (`ViewHierarchyUtils`, unused `Logger` overloads & eager `inline`, retired `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` keys, `SettingsEvent.RefreshBatteryInfo`, unused XML themes/drawables/colors, and `espresso-core`).
+  - Removed dead code and unused assets/dependencies/docs (`ViewHierarchyUtils`, unused `Logger` overloads & eager `inline`, retired `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` keys, `SettingsEvent.RefreshBatteryInfo`, unused XML themes/drawables/colors, `espresso-core`, `Comments.md`, and `Logger.md`).
   - Simplified `.github/workflows/build.yml` to cache `~/.m2/repository/org/robolectric` with `-Drobolectric.dependency.repo.url` instead of a hardcoded SDK 34 SHA-512 pre-fetch.
   - Expanded unit test coverage to `180` passing tests across `37` suites (adding `IpcContractTest`, `StatusBarTintManagerTest`, and `TabletModeDpiControllerTest`).
 

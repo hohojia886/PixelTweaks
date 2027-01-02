@@ -167,19 +167,11 @@ class OngoingNotificationPinHookTest {
     }
 
     @Suppress("unused")
-    private class FakeRowA16(
+    private class FakeRow(
         private val adapter: Any?,
         var attachedChildren: List<Any?>? = null,
     ) {
         fun getEntryAdapter(): Any? = adapter
-    }
-
-    @Suppress("unused")
-    private class FakeRowA15(
-        private val entry: Any?,
-        var attachedChildren: List<Any?>? = null,
-    ) {
-        fun getEntry(): Any? = entry
     }
 
     @Suppress("unused")
@@ -195,29 +187,22 @@ class OngoingNotificationPinHookTest {
     )
 
     @Test
-    fun testEvaluateRowDismissableInstantToggleForAndroid16EntryAdapterAndAndroid15Entry() {
+    fun testEvaluateRowDismissableInstantToggleForEntryAdapter() {
         val ongoingSbn = mockSbn(isOngoing = true)
         val regularSbn = mockSbn(isOngoing = false)
 
-        val a16OngoingRow = FakeRowA16(FakeNotificationEntryAdapter(ongoingSbn))
-        val a16RegularRow = FakeRowA16(FakeNotificationEntryAdapter(regularSbn))
-        val a15OngoingRow = FakeRowA15(FakeNotificationEntry(ongoingSbn))
-        val a15RegularRow = FakeRowA15(FakeNotificationEntry(regularSbn))
+        val ongoingRow = FakeRow(FakeNotificationEntryAdapter(ongoingSbn))
+        val regularRow = FakeRow(FakeNotificationEntryAdapter(regularSbn))
 
         OngoingNotificationPinHook.isEnabled = true
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a16OngoingRow, true))
-        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(a16RegularRow, true))
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a15OngoingRow, true))
-        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(a15RegularRow, true))
+        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(ongoingRow, true))
+        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(regularRow, true))
         // Native non-dismissable (lockscreen / FLAG_NO_DISMISS / guts) must stay false.
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a16RegularRow, false))
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a15RegularRow, false))
+        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(regularRow, false))
 
         OngoingNotificationPinHook.isEnabled = false
-        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(a16OngoingRow, true))
-        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(a15OngoingRow, true))
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a16OngoingRow, false))
-        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(a15OngoingRow, false))
+        assertEquals(true, OngoingNotificationPinHook.evaluateRowDismissable(ongoingRow, true))
+        assertEquals(false, OngoingNotificationPinHook.evaluateRowDismissable(ongoingRow, false))
     }
 
     @Test
@@ -225,15 +210,18 @@ class OngoingNotificationPinHookTest {
         val ongoingSbn = mockSbn(isOngoing = true)
         val regularSbn = mockSbn(isOngoing = false)
 
-        val ongoingChildRow = FakeRowA16(FakeNotificationEntryAdapter(ongoingSbn))
-        val normalSiblingRow = FakeRowA16(FakeNotificationEntryAdapter(regularSbn))
-        val groupSummaryRow = FakeRowA16(
+        val ongoingChildRow = FakeRow(FakeNotificationEntryAdapter(ongoingSbn))
+        val normalSiblingRow = FakeRow(FakeNotificationEntryAdapter(regularSbn))
+        val groupSummaryRow = FakeRow(
             adapter = FakeNotificationEntryAdapter(regularSbn),
             attachedChildren = listOf(normalSiblingRow, ongoingChildRow),
         )
 
-        val summaryWithNotifChildren = FakeRowA15(
-            FakeNotificationEntry(regularSbn, attachedChildren = listOf(FakeNotificationEntry(ongoingSbn))),
+        val summaryWithNotifChildren = FakeRow(
+            FakeNotificationEntryAdapter(
+                sbn = regularSbn,
+                entry = FakeNotificationEntry(regularSbn, attachedChildren = listOf(FakeNotificationEntry(ongoingSbn))),
+            ),
         )
 
         val bundleEntry = FakeBundleEntry(
@@ -244,9 +232,9 @@ class OngoingNotificationPinHookTest {
                 ),
             ),
         )
-        val bundleRow = FakeRowA16(FakeNotificationEntryAdapter(sbn = null, entry = bundleEntry))
+        val bundleRow = FakeRow(FakeNotificationEntryAdapter(sbn = null, entry = bundleEntry))
 
-        val selfCycleRow = FakeRowA16(FakeNotificationEntryAdapter(regularSbn))
+        val selfCycleRow = FakeRow(FakeNotificationEntryAdapter(regularSbn))
         selfCycleRow.attachedChildren = listOf(selfCycleRow)
 
         OngoingNotificationPinHook.isEnabled = true
@@ -265,37 +253,31 @@ class OngoingNotificationPinHookTest {
     }
 
     @Test
-    fun testEvaluateProviderDismissableSupportsAndroid15EntryAndAndroid16KeyLookupAndIsolatedCircuit() {
+    fun testEvaluateProviderDismissableKeyLookupAndIsolatedCircuit() {
         val ongoingEntry = FakeNotificationEntry(mockSbn(isOngoing = true))
         val regularEntry = FakeNotificationEntry(mockSbn(isOngoing = false))
 
-        // Android 15 direct NotificationEntry argument path.
+        // Non-String targets are ignored on Android 17.
         OngoingNotificationPinHook.isEnabled = true
-        assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable(ongoingEntry, true))
-        assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable(regularEntry, true))
-        assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable(regularEntry, false))
-
-        OngoingNotificationPinHook.isEnabled = false
         assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable(ongoingEntry, true))
+        assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable(ongoingEntry, false))
 
-        // Android 16 String key lookup via NotifCollection#getEntry.
         val entryMap = mapOf("ongoing" to ongoingEntry, "regular" to regularEntry)
         OngoingNotificationPinHook.setNotifCollectionForTest(FakeNotifCollectionWithGetter(entryMap))
-        OngoingNotificationPinHook.isEnabled = true
         assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable("ongoing", true))
         assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable("regular", true))
         assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable("missing", true))
+        assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable("regular", false))
 
         OngoingNotificationPinHook.isEnabled = false
         assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable("ongoing", true))
 
-        // Android 16 fallback via NotifCollection.mNotificationSet field.
+        // Fallback via NotifCollection.mNotificationSet field.
         OngoingNotificationPinHook.setNotifCollectionForTest(FakeNotifCollectionWithField(entryMap))
         OngoingNotificationPinHook.isEnabled = true
         assertEquals(false, OngoingNotificationPinHook.evaluateProviderDismissable("ongoing", true))
         assertEquals(true, OngoingNotificationPinHook.evaluateProviderDismissable("regular", true))
 
-        // Isolated provider circuit does not trip primary row circuit.
         val providerHealth = FeatureHealthGuard.handleFor(OngoingNotificationPinHook.CIRCUIT_PROVIDER)
         providerHealth.tripImmediately(IllegalStateException("provider failure"))
         assertTrue(providerHealth.isTripped)
