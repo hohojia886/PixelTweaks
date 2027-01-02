@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.hohojia886.pixeltweaks.app.SettingsRepository
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
+import io.github.hohojia886.pixeltweaks.core.ipc.ProcessHealthReport
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 import io.github.hohojia886.pixeltweaks.core.ui.BatteryUtils
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,9 @@ class SettingsViewModel(
 
     private val _batteryData = MutableStateFlow(io.github.hohojia886.pixeltweaks.core.ui.BatteryData())
     val batteryData: StateFlow<io.github.hohojia886.pixeltweaks.core.ui.BatteryData> = _batteryData.asStateFlow()
+
+    private val _hookHealthReports = MutableStateFlow<Map<String, ProcessHealthReport>>(emptyMap())
+    val hookHealthReports: StateFlow<Map<String, ProcessHealthReport>> = _hookHealthReports.asStateFlow()
 
     private var batteryJob: Job? = null
     private var securityTimerJob: Job? = null
@@ -302,11 +306,23 @@ class SettingsViewModel(
                 repository.dispatchUpdateBroadcast(PreferenceKeys.LOG_QUICK_SETTINGS, event.enabled)
             }
 
+            is SettingsEvent.RequestHealthReports -> {
+                if (event.clearExisting) {
+                    _hookHealthReports.value = emptyMap()
+                }
+                repository.requestHealthReports()
+            }
+
+            is SettingsEvent.ReceiveHealthReport -> {
+                _hookHealthReports.update { it + (event.report.processName to event.report) }
+            }
+
             is SettingsEvent.OnResume -> {
                 isForeground = true
                 startBatteryAutoRefresh()
                 syncSecurityTimersState()
                 repository.syncAllAsync()
+                repository.requestHealthReports()
             }
 
             is SettingsEvent.OnPause -> {

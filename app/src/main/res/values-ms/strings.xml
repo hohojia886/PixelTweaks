@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Kesihatan Hook</string>
+    <string name="hook_health_no_reports">Belum ada laporan hook aktif</string>
+    <string name="hook_health_healthy_summary">Semua sihat (%1$d hook dalam %2$d proses)</string>
+    <string name="hook_health_tripped_summary">%1$d terhenti / %2$d sihat (%3$d proses)</string>
+    <string name="hook_health_empty_detail">Belum ada proses yang dicangkuk memberi respons. Pastikan PixelTweaks didayakan dalam pengurus Xposed anda dan but semula selepas memasang atau mengemas kini.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d ralat)</string>
+    <string name="hook_health_status_tripped">Terhenti (%1$d ralat)</string>
+    <string name="hook_health_refresh">Muat semula</string>
 </resources>

@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook-állapot</string>
+    <string name="hook_health_no_reports">Még nincs aktív hook-jelentés</string>
+    <string name="hook_health_healthy_summary">Minden rendben (%1$d hook, %2$d folyamat)</string>
+    <string name="hook_health_tripped_summary">%1$d lekapcsolva / %2$d rendben (%3$d folyamat)</string>
+    <string name="hook_health_empty_detail">Még egyetlen hookolt folyamat sem válaszolt. Ellenőrizd, hogy a PixelTweaks engedélyezve van-e az Xposed-kezelőben, majd telepítés vagy frissítés után indítsd újra a készüléket.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d hiba)</string>
+    <string name="hook_health_status_tripped">Lekapcsolva (%1$d hiba)</string>
+    <string name="hook_health_refresh">Frissítés</string>
 </resources>

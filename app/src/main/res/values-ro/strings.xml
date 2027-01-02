@@ -133,4 +133,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Stare hook-uri</string>
+    <string name="hook_health_no_reports">Nu există încă rapoarte de hook-uri active</string>
+    <string name="hook_health_healthy_summary">Totul funcționează (%1$d hook-uri în %2$d procese)</string>
+    <string name="hook_health_tripped_summary">%1$d oprite / %2$d funcționale (%3$d procese)</string>
+    <string name="hook_health_empty_detail">Niciun proces interceptat nu a răspuns încă. Asigurați-vă că PixelTweaks este activat în managerul Xposed și reporniți după instalare sau actualizare.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d erori)</string>
+    <string name="hook_health_status_tripped">Oprit (%1$d erori)</string>
+    <string name="hook_health_refresh">Reîmprospătare</string>
 </resources>

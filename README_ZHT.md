@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**版本：** v1.4.8  
+**版本：** v1.4.9  
 **目標：** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 專為 Google Pixel 裝置量身打造的高效能專業 Xposed 模組。
@@ -30,7 +30,7 @@
   <em>(點擊任意圖片檢視原始大小)</em>
 </p>
 
-## ✨ 功能特點 (v1.4.8)
+## ✨ 功能特點 (v1.4.9)
 
 ### 📶 狀態列 (Status Bar)
 - **狀態欄電量百分比**：於狀態列最右側顯示純文字電量百分比（如 `100%`），在 Android 17 CP3A/CP4A Compose 架構下隱藏原廠電池圖示（並保留下拉快捷面板電池資訊），動態對齊時鐘字體、主題色彩、受開關門檻保護的充電脈衝漸層與快取資源查找。
@@ -67,11 +67,12 @@
 ### 🌐 其他 (Others)
 - **多國語系切換**：支援 Android 13+ 原生 Per-App Language 切換（含繁中、簡中、英、日、韓等 18 國語系）。
 - **系統版本號**：顯示目前系統 `Build.DISPLAY` 版本號。
+- **Hook 健康狀態**：透過受信任廣播按需拉取各已掛鉤行程即時 `FeatureHealthGuard` 熔斷狀態與最近錯誤摘要（Debug 與 Release 皆可使用），方便在系統更新後快速定位失效或熔斷的 Hook。
 
-## 🏗️ 專案架構 (v1.4.8)
+## 🏗️ 專案架構 (v1.4.9)
 
 PixelTweaks 採用清楚的三層式模組化架構：
-- **`core/`**：單次防護 Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、執行期每功能熔斷保護器（[`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) 與支援不可變參數暨回傳值轉換的 [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) 安全 Hook DSL，含 `hookAfterTransformGuarded`）、四重冪等 Context 暨限定範圍 DE 自動重試生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、SystemUI 統一事件匯流排（[`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + 單調版本保護 DE 對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、強制 `FLAG_SYSTEM` 驗證的 [`IpcContract`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/IpcContract.kt) 與 [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt)、延遲格式化 [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt)、無鎖快照重組的 [`ComposeRecompositionBridge`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ui/ComposeRecompositionBridge.kt) 及共用 UI/系統工具（`core/ui/`）。
+- **`core/`**：單次防護 Xposed 模組入口（[`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) 使用 `onPackageReady`）、執行期每功能熔斷保護器（[`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) 與支援不可變參數暨回傳值轉換的 [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) 安全 Hook DSL，含 `hookAfterTransformGuarded`）、四重冪等 Context 暨限定範圍 DE 自動重試生命週期管理器（[`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)）、SystemUI 統一事件匯流排（[`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)）、整合 `RemotePreferences` 即時監聽 + 顯式廣播 + 單調版本保護 DE 對帳的 [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt)、強制 `FLAG_SYSTEM` 驗證的 [`IpcContract`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/IpcContract.kt)、[`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt) 與 [`HookHealthReport`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/HookHealthReport.kt)、延遲格式化 [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt)、無鎖快照重組的 [`ComposeRecompositionBridge`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ui/ComposeRecompositionBridge.kt) 及共用 UI/系統工具（`core/ui/`）。
 - **`features/`**：各領域獨立 `FeatureHook` 實作（`battery/` 含 `LockscreenChargingHook`、`statusbar/`、`launcher/`、`gestures/`、`quicksettings/` 含 `QsBrightnessHook`、`AutoBrightnessToggleView` 與 `OngoingNotificationPinHook`、`security/`），統一透過 `HookContext` 存取設定與生命週期。
 - **`app/`**：設定 App 與跨行程持久化核心（`PixelTweaksApp`、全行程單例 [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt)、單一權威 DE 儲存且具一次性 CE→DE 遷移與非同步寫入的 [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt)、Direct-Boot 角色限縮 [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt)、非導出且具 `BOOT_COUNT` 判斷的 [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt)、MVVM+UDF `presentation/`，以及採用 `material-icons-core` + 內建 `AppIcons` 與最小化 R8 `XposedEntry` 縮減的 Material 3 Compose `ui/`）。
 
@@ -94,7 +95,7 @@ PixelTweaks 採用清楚的三層式模組化架構：
 - **靜態作用域**：System Framework (`android`)、`com.android.systemui` 與 Pixel Launcher。
 
 ### 安裝步驟
-1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.8-debug.apk` / `pixel-tweaks-v1.4.8-release.apk`。
+1. 於本機編譯，或前往 GitHub **Actions -> Build PixelTweaks APKs -> Run workflow** 手動觸發編譯並從產出的 Release 或 Artifacts 下載 `pixel-tweaks-v1.4.9-debug.apk` / `pixel-tweaks-v1.4.9-release.apk`。
 2. 安裝 APK 並在框架管理器中啟用 PixelTweaks。
 3. 開啟 **PixelTweaks** App 一次（尤其在 **LSPosed** 或切換框架後）以消除 Android `STOPPED` 狀態並完成 DE 與 `RemotePreferences` 設定同步。
 4. 重新啟動裝置。

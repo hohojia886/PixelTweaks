@@ -1,3 +1,13 @@
+### v1.4.9
+- 🩺 **Hook 健康狀態／熔斷診斷介面**：
+  - 於 `FeatureHealthGuard` 的 `FeatureHealthSnapshot` 新增單行長度受限的 `lastError` 摘要（上限 `160` 字元、去除換行），並維持 `isTripped` / `recordSuccess()` 熱路徑零額外配置。
+  - 新增 `HookHealthReport` 原生陣列 `Intent` 編解碼器（防護異常長度、上限 `64` 筆）並於 `IpcContract`、`BroadcastSender` 與 `ProcessRuntime` 實作按需拉取廣播（`ACTION_REQUEST_HEALTH_REPORT` / `ACTION_HEALTH_REPORT`）；在 `system_server` 內改採反射呼叫 `sendBroadcastAsUser` 以避免 `ContextImpl` 輸出 `Log.wtf` 警告。
+  - 雙端強制驗證呼叫者身分（請求端維持 `allowLaunchers = false`；App 接收端採 `allowLaunchers = true` 並驗證 `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP`，且直接於 `SettingsActivity` 註冊與反註冊）。
+  - 於 **其他** 卡片新增 **Hook 健康狀態** 項目與可捲動 Material 3 詳情對話框（Debug 與 Release 皆顯示），狀態獨立於 `SettingsViewModel.hookHealthReports` `StateFlow` 以避免全畫面重組。
+- 🌐 **多國語系與單元測試**：
+  - 於全部 19 語系 `res/values*/strings.xml` 補齊 9 個 Hook 健康狀態字串資源。
+  - 新增 `HookHealthReportTest` 並擴充 `FeatureHealthGuardTest`、`BroadcastSenderTest` 與 `SettingsViewModelTest`（`38` suites、`188` 項全數通過）。
+
 ### v1.4.8
 - 🛡️ **安全性與 IPC 權限強化**：
   - 於 `IpcContract` 與 `RemotePrefProvider` 全面強制驗證 `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP`，切分呼叫者信任角色（設定廣播排除 Launcher、`get` 在模組與已驗證 SystemUI 外過濾 `expected_pass_len`、外部寫入僅限已驗證 SystemUI/root/system 的 `expected_pass_len`），並修正 root UID `0` 遭誤擋問題。

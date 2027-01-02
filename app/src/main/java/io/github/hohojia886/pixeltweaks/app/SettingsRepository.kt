@@ -372,6 +372,11 @@ class SettingsRepository internal constructor(
         }
     }
 
+    /** Requests live hook health snapshots from active hooked processes. */
+    fun requestHealthReports() {
+        BroadcastSender.requestHealthReports(context)
+    }
+
     /**
      * Resets transient security bypass toggles (`ALLOW_DOWNGRADE`, `BYPASS_SIGNATURE`, timestamps)
      * once per boot sequence (when [bootCount] `>= 0`) and triggers full cross-process sync.

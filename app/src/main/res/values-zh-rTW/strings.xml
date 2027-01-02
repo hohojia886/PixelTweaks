@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook 健康狀態</string>
+    <string name="hook_health_no_reports">尚未收到作用中的 Hook 回報</string>
+    <string name="hook_health_healthy_summary">全部正常（%2$d 個行程共 %1$d 項 Hook）</string>
+    <string name="hook_health_tripped_summary">%1$d 項熔斷／%2$d 項正常（%3$d 個行程）</string>
+    <string name="hook_health_empty_detail">目前尚未收到已掛鉤行程的回報。請確認已在 Xposed 管理器啟用 PixelTweaks，並於安裝或更新後重新啟動裝置。</string>
+    <string name="hook_health_status_ok">正常</string>
+    <string name="hook_health_status_ok_errors">正常（%1$d 次錯誤）</string>
+    <string name="hook_health_status_tripped">已熔斷（%1$d 次錯誤）</string>
+    <string name="hook_health_refresh">重新整理</string>
 </resources>

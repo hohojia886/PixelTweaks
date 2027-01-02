@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthSnapshot
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -84,5 +86,43 @@ class BroadcastSenderTest {
             assertTrue(intent.getBooleanExtra(PreferenceKeys.EXTRA_VALUE, false))
             assertTrue((intent.flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
         }
+    }
+
+    @Test
+    fun testRequestHealthReportsTargetsAllScopePackagesWithForegroundFlag() {
+        BroadcastSender.requestHealthReports(context)
+
+        val shadowApp = shadowOf(context as Application)
+        val reqIntents = shadowApp.broadcastIntents.filter { it.action == IpcContract.ACTION_REQUEST_HEALTH_REPORT }
+        assertEquals(IpcContract.TARGET_BROADCAST_PACKAGES, reqIntents.mapNotNull { it.`package` }.toSet())
+        reqIntents.forEach { intent ->
+            assertTrue((intent.flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
+        }
+    }
+
+    @Test
+    fun testSendHealthReportTargetsModulePackageWithDecodablePayload() {
+        val snapshots = listOf(
+            FeatureHealthSnapshot("QsBrightness", 5, 6L, true, "NoSuchMethodError: missing"),
+        )
+        BroadcastSender.sendHealthReport(
+            context = context,
+            processName = IpcContract.SYSTEMUI_PACKAGE,
+            snapshots = snapshots,
+            reportedAtMillis = 4242L,
+        )
+
+        val shadowApp = shadowOf(context as Application)
+        val reportIntents = shadowApp.broadcastIntents.filter { it.action == IpcContract.ACTION_HEALTH_REPORT }
+        assertEquals(1, reportIntents.size)
+        val intent = reportIntents.first()
+        assertEquals(IpcContract.PACKAGE_NAME, intent.`package`)
+        assertTrue((intent.flags and Intent.FLAG_RECEIVER_FOREGROUND) != 0)
+
+        val decoded = HookHealthReport.readFromIntent(intent)
+        assertNotNull(decoded)
+        assertEquals(IpcContract.SYSTEMUI_PACKAGE, decoded.processName)
+        assertEquals(4242L, decoded.reportedAtMillis)
+        assertEquals(snapshots, decoded.snapshots)
     }
 }

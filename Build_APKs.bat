@@ -1,10 +1,10 @@
 @echo off
 setlocal
 echo ==========================================
-echo   PixelTweaks v1.4.8 APK Build Script
+echo   PixelTweaks v1.4.9 APK Build Script
 echo ==========================================
 
-set "VERSION=1.4.8"
+set "VERSION=1.4.9"
 
 echo.
 echo [1/2] Building Release APK for v%VERSION%...

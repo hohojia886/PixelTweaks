@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">État des hooks</string>
+    <string name="hook_health_no_reports">Aucun rapport de hook actif pour le moment</string>
+    <string name="hook_health_healthy_summary">Tout est sain (%1$d hooks dans %2$d processus)</string>
+    <string name="hook_health_tripped_summary">%1$d coupés / %2$d sains (%3$d processus)</string>
+    <string name="hook_health_empty_detail">Aucun processus intercepté n\'a encore répondu. Vérifiez que PixelTweaks est activé dans votre gestionnaire Xposed et redémarrez après installation ou mise à jour.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d err.)</string>
+    <string name="hook_health_status_tripped">Coupé (%1$d err.)</string>
+    <string name="hook_health_refresh">Actualiser</string>
 </resources>

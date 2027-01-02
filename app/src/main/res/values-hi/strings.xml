@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">हुक स्वास्थ्य</string>
+    <string name="hook_health_no_reports">अभी तक कोई सक्रिय हुक रिपोर्ट नहीं</string>
+    <string name="hook_health_healthy_summary">सभी स्वस्थ (%2$d प्रोसेस में %1$d हुक)</string>
+    <string name="hook_health_tripped_summary">%1$d ट्रिप / %2$d स्वस्थ (%3$d प्रोसेस)</string>
+    <string name="hook_health_empty_detail">अभी तक किसी भी हुक किए गए प्रोसेस ने उत्तर नहीं दिया। सुनिश्चित करें कि आपके Xposed मैनेजर में PixelTweaks सक्षम है और इंस्टॉल या अपडेट करने के बाद रीबूट करें।</string>
+    <string name="hook_health_status_ok">ठीक</string>
+    <string name="hook_health_status_ok_errors">ठीक (%1$d त्रुटि)</string>
+    <string name="hook_health_status_tripped">ट्रिप (%1$d त्रुटि)</string>
+    <string name="hook_health_refresh">रीफ़्रेश करें</string>
 </resources>

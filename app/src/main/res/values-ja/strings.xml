@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook の状態</string>
+    <string name="hook_health_no_reports">有効な Hook レポートはまだありません</string>
+    <string name="hook_health_healthy_summary">すべて正常（%2$d プロセス / %1$d 件の Hook）</string>
+    <string name="hook_health_tripped_summary">%1$d 件停止 / %2$d 件正常（%3$d プロセス）</string>
+    <string name="hook_health_empty_detail">フックされたプロセスからの応答がまだありません。Xposed マネージャーで PixelTweaks が有効になっていることを確認し、インストールや更新後に再起動してください。</string>
+    <string name="hook_health_status_ok">正常</string>
+    <string name="hook_health_status_ok_errors">正常（%1$d エラー）</string>
+    <string name="hook_health_status_tripped">停止（%1$d エラー）</string>
+    <string name="hook_health_refresh">更新</string>
 </resources>

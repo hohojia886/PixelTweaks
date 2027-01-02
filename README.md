@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge" alt="License" />
 </p>
 
-**Version:** v1.4.8  
+**Version:** v1.4.9  
 **Target:** Android 17 `CP3A` / `CP4A` (Pixel), `libxposed` API 102 (LSPosed & Vector)
 
 **Language:** **English** | [繁體中文 (Traditional Chinese)](README_ZHT.md)
@@ -28,7 +28,7 @@ A professional, high-performance Xposed module tailored specifically for Google 
   <em>(Click any image to view full size)</em>
 </p>
 
-## ✨ Features (v1.4.8)
+## ✨ Features (v1.4.9)
 
 ### 📶 Status Bar
 - **Status Bar Battery Percent**: Displays clean text battery percentage (e.g. `100%`) at the far-right of the status bar, suppressing stock Android 17 Compose status bar battery icons (`UnifiedBatteryKt`) while preserving the Quick Settings Shade Header battery and matching Clock typography, tint, feature-gated charging pulse, and cached SystemUI styling.
@@ -65,11 +65,12 @@ A professional, high-performance Xposed module tailored specifically for Google 
 ### 🌐 Others
 - **Per-App Language Selection**: Native Android 13+ language switcher supporting 18 Pixel market languages.
 - **System Build Number**: Displays current firmware `Build.DISPLAY`.
+- **Hook Health**: Pulls live per-process `FeatureHealthGuard` circuit breaker status and bounded last-error summaries on demand via trusted broadcasts (available in both Debug and Release builds) to spot tripped hooks immediately after OS updates.
 
-## 🏗️ Architecture (v1.4.8)
+## 🏗️ Architecture (v1.4.9)
 
 PixelTweaks uses a clean three-layer package design under `io.github.hohojia886.pixeltweaks`:
-- **`core/`**: Single-shot Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & immutable-safe guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) including `hookAfterTransformGuarded`), multi-anchor context & scoped DE-retry runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + monotonic-guarded DE reconciliation), `FLAG_SYSTEM`-verified [`IpcContract`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/IpcContract.kt) & [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), lock-free [`ComposeRecompositionBridge`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ui/ComposeRecompositionBridge.kt), and shared UI/Battery utilities (`core/ui/`).
+- **`core/`**: Single-shot Xposed module entry ([`XposedEntry`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/XposedEntry.kt) via `onPackageReady`), per-feature runtime circuit breaker ([`FeatureHealthGuard`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/FeatureHealthGuard.kt) & immutable-safe guarded hook DSL in [`HookExtensions`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/HookExtensions.kt) including `hookAfterTransformGuarded`), multi-anchor context & scoped DE-retry runtime ([`ProcessRuntime`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/xposed/ProcessRuntime.kt)), shared SystemUI broadcast multiplexer ([`SystemUiEventHub`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/system/SystemUiEventHub.kt)), unified 3-channel [`ModuleSettings`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/ModuleSettings.kt) (`RemotePreferences` listener + targeted broadcasts + monotonic-guarded DE reconciliation), `FLAG_SYSTEM`-verified [`IpcContract`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/IpcContract.kt), [`BroadcastSender`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/BroadcastSender.kt) & [`HookHealthReport`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ipc/HookHealthReport.kt), lazy [`Logger`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/logging/Logger.kt), lock-free [`ComposeRecompositionBridge`](app/src/main/java/io/github/hohojia886/pixeltweaks/core/ui/ComposeRecompositionBridge.kt), and shared UI/Battery utilities (`core/ui/`).
 - **`features/`**: Isolated `FeatureHook` implementations organized by domain (`battery/` incl. `LockscreenChargingHook`, `statusbar/`, `launcher/`, `gestures/`, `quicksettings/` incl. `QsBrightnessHook`, `AutoBrightnessToggleView` & `OngoingNotificationPinHook`, `security/`).
 - **`app/`**: Companion UI & IPC host (`PixelTweaksApp`, singleton [`XposedServiceHolder`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/XposedServiceHolder.kt), single-source DE [`SettingsRepository`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/SettingsRepository.kt) with one-time CE→DE migration & async saves, Direct-Boot role-restricted [`RemotePrefProvider`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/RemotePrefProvider.kt), non-exported `BOOT_COUNT`-gated [`BootReceiver`](app/src/main/java/io/github/hohojia886/pixeltweaks/app/BootReceiver.kt), MVVM+UDF `presentation/`, and lean Material 3 Compose `ui/` using `material-icons-core` + in-repo `AppIcons` with minimal R8 `XposedEntry` shrinking).
 
@@ -92,7 +93,7 @@ Although both LSPosed and Vector implement `libxposed` API 102, their internal p
 - **Static Scope**: `android` (System Framework), `com.android.systemui`, and Pixel Launcher.
 
 ### Install
-1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.8-debug.apk` or `pixel-tweaks-v1.4.8-release.apk`.
+1. Build locally or trigger the manual GitHub Actions workflow (**Actions -> Build PixelTweaks APKs -> Run workflow**) to publish/download `pixel-tweaks-v1.4.9-debug.apk` or `pixel-tweaks-v1.4.9-release.apk`.
 2. Install the APK and enable PixelTweaks in your Xposed manager.
 3. Open **PixelTweaks** once (especially on **LSPosed** or after switching frameworks) to clear Android `STOPPED` state and synchronize both DE settings and `RemotePreferences`.
 4. Reboot your device.

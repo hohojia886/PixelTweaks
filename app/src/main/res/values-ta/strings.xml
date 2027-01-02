@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook நிலை</string>
+    <string name="hook_health_no_reports">செயலில் உள்ள Hook அறிக்கைகள் இன்னும் இல்லை</string>
+    <string name="hook_health_healthy_summary">அனைத்தும் நலம் (%2$d செயலாக்கங்களில் %1$d Hookகள்)</string>
+    <string name="hook_health_tripped_summary">%1$d நிறுத்தப்பட்டது / %2$d நலம் (%3$d செயலாக்கங்கள்)</string>
+    <string name="hook_health_empty_detail">இன்னும் எந்த Hook செய்யப்பட்ட செயலாக்கமும் பதிலளிக்கவில்லை. Xposed மேலாளரில் PixelTweaks இயக்கப்பட்டுள்ளதா என உறுதிசெய்து, நிறுவல் அல்லது புதுப்பித்தலுக்குப் பிறகு மறுதொடக்கம் செய்யவும்.</string>
+    <string name="hook_health_status_ok">சரி</string>
+    <string name="hook_health_status_ok_errors">சரி (%1$d பிழை)</string>
+    <string name="hook_health_status_tripped">நிறுத்தம் (%1$d பிழை)</string>
+    <string name="hook_health_refresh">புதுப்பி</string>
 </resources>

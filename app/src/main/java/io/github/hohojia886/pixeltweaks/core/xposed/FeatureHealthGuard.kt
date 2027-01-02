@@ -19,6 +19,7 @@ data class FeatureHealthSnapshot(
     val consecutiveFailures: Int,
     val totalFailures: Long,
     val circuitOpen: Boolean,
+    val lastError: String? = null,
 )
 
 /**
@@ -40,6 +41,7 @@ class FeatureCircuitHandle internal constructor(
     private val consecutiveFailures = AtomicInteger(0)
     private val totalFailures = AtomicLong(0L)
     private val tripped = AtomicBoolean(false)
+    @Volatile private var lastErrorSummary: String? = null
 
     /**
      * Returns `true` when this feature's circuit breaker has tripped open due to repeated failures.
@@ -67,6 +69,7 @@ class FeatureCircuitHandle internal constructor(
     fun recordFailure(throwable: Throwable, context: String? = null): Boolean {
         totalFailures.incrementAndGet()
         val streak = consecutiveFailures.incrementAndGet()
+        lastErrorSummary = formatErrorSummary(throwable, context)
         val suffix = if (context.isNullOrBlank()) "" else " ($context)"
         if (streak >= failureThreshold) {
             if (tripped.compareAndSet(false, true)) {
@@ -97,6 +100,7 @@ class FeatureCircuitHandle internal constructor(
     fun tripImmediately(throwable: Throwable, context: String? = null) {
         totalFailures.incrementAndGet()
         consecutiveFailures.updateAndGet { current -> maxOf(current + 1, failureThreshold) }
+        lastErrorSummary = formatErrorSummary(throwable, context)
         val suffix = if (context.isNullOrBlank()) "" else " ($context)"
         if (tripped.compareAndSet(false, true)) {
             Logger.e(
@@ -116,12 +120,27 @@ class FeatureCircuitHandle internal constructor(
         consecutiveFailures = consecutiveFailures.get(),
         totalFailures = totalFailures.get(),
         circuitOpen = tripped.get(),
+        lastError = lastErrorSummary,
     )
 
     internal fun reset() {
         tripped.set(false)
         consecutiveFailures.set(0)
         totalFailures.set(0L)
+        lastErrorSummary = null
+    }
+
+    private fun formatErrorSummary(throwable: Throwable, context: String?): String {
+        val typeName = throwable.javaClass.simpleName.ifBlank { throwable.javaClass.name }
+        val cleanMsg = throwable.message?.replace(Regex("[\r\n]+"), " ")?.trim()
+        val cleanCtx = context?.replace(Regex("[\r\n]+"), " ")?.trim()
+        val base = if (cleanMsg.isNullOrBlank()) typeName else "$typeName: $cleanMsg"
+        val full = if (cleanCtx.isNullOrBlank()) base else "$base ($cleanCtx)"
+        return if (full.length <= FeatureHealthGuard.MAX_ERROR_SUMMARY_LENGTH) {
+            full
+        } else {
+            full.take(FeatureHealthGuard.MAX_ERROR_SUMMARY_LENGTH - 3) + "..."
+        }
     }
 }
 
@@ -133,6 +152,9 @@ object FeatureHealthGuard {
 
     /** Default consecutive failure count before tripping a feature circuit open. */
     const val DEFAULT_FAILURE_THRESHOLD = 5
+
+    /** Maximum length kept for single-line failure summaries inside snapshots and IPC reports. */
+    const val MAX_ERROR_SUMMARY_LENGTH = 160
 
     private val handles = ConcurrentHashMap<String, FeatureCircuitHandle>()
 

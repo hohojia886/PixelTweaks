@@ -127,6 +127,30 @@ class FeatureHealthGuardTest {
     }
 
     @Test
+    fun testLastErrorCaptureSanitizationTruncationAndReset() {
+        val handle = FeatureHealthGuard.handleFor("ErrorDetailFeature", failureThreshold = 3)
+        assertNull(handle.snapshot().lastError)
+
+        handle.recordFailure(IllegalStateException("line1\nline2\r\nline3"), "phase\nA")
+        assertEquals("IllegalStateException: line1 line2 line3 (phase A)", handle.snapshot().lastError)
+
+        // recordSuccess resets consecutive count but keeps lastError for diagnostics.
+        handle.recordSuccess()
+        assertEquals(0, handle.snapshot().consecutiveFailures)
+        assertEquals("IllegalStateException: line1 line2 line3 (phase A)", handle.snapshot().lastError)
+
+        val longMsg = "x".repeat(300)
+        handle.tripImmediately(RuntimeException(longMsg), "init")
+        val truncated = handle.snapshot().lastError!!
+        assertEquals(FeatureHealthGuard.MAX_ERROR_SUMMARY_LENGTH, truncated.length)
+        assertTrue(truncated.endsWith("..."))
+        assertTrue(truncated.startsWith("RuntimeException: "))
+
+        handle.reset()
+        assertNull(handle.snapshot().lastError)
+    }
+
+    @Test
     fun testHookBeforeGuardedIsolatesModuleFaultsAndPreservesProceedExceptions() {
         val health = FeatureHealthGuard.handleFor("BeforeFeature")
         val hooker = captureHooker()
