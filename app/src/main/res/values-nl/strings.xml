@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook-status</string>
+    <string name="hook_health_no_reports">Nog geen actieve hook-rapporten</string>
+    <string name="hook_health_healthy_summary">Alles gezond (%1$d hooks in %2$d processen)</string>
+    <string name="hook_health_tripped_summary">%1$d uitgeschakeld / %2$d gezond (%3$d processen)</string>
+    <string name="hook_health_empty_detail">Er heeft nog geen gehaakt proces gereageerd. Controleer of PixelTweaks is ingeschakeld in je Xposed-beheerder en start opnieuw op na installeren of bijwerken.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d fouten)</string>
+    <string name="hook_health_status_tripped">Uitgeschakeld (%1$d fouten)</string>
+    <string name="hook_health_refresh">Vernieuwen</string>
 </resources>

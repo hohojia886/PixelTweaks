@@ -1,5 +1,7 @@
 package io.github.hohojia886.pixeltweaks.app.presentation
 
+import io.github.hohojia886.pixeltweaks.core.ipc.ProcessHealthReport
+
 /**
  * Sealed interface representing all user intents and system lifecycle events
  * handled by [SettingsViewModel].
@@ -44,6 +46,9 @@ sealed interface SettingsEvent {
     data class ToggleLogInterface(val enabled: Boolean) : SettingsEvent
     data class ToggleLogGestures(val enabled: Boolean) : SettingsEvent
     data class ToggleLogQuickSettings(val enabled: Boolean) : SettingsEvent
+
+    data class RequestHealthReports(val clearExisting: Boolean = false) : SettingsEvent
+    data class ReceiveHealthReport(val report: ProcessHealthReport) : SettingsEvent
 
     data object OnResume : SettingsEvent
     data object OnPause : SettingsEvent

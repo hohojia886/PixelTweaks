@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Stav hooků</string>
+    <string name="hook_health_no_reports">Zatím žádná hlášení aktivních hooků</string>
+    <string name="hook_health_healthy_summary">Vše v pořádku (%1$d hooků v %2$d procesech)</string>
+    <string name="hook_health_tripped_summary">%1$d odpojeno / %2$d v pořádku (%3$d procesů)</string>
+    <string name="hook_health_empty_detail">Zatím neodpověděly žádné zavěšené procesy. Ujistěte se, že je PixelTweaks povolen ve správci Xposed, a po instalaci či aktualizaci zařízení restartujte.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d chyb)</string>
+    <string name="hook_health_status_tripped">Odpojeno (%1$d chyb)</string>
+    <string name="hook_health_refresh">Obnovit</string>
 </resources>

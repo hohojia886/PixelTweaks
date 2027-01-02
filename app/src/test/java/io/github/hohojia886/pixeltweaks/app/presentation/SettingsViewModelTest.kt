@@ -1,15 +1,19 @@
 package io.github.hohojia886.pixeltweaks.app.presentation
 
+import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import io.github.hohojia886.pixeltweaks.app.SettingsRepository
 import io.github.hohojia886.pixeltweaks.app.XposedServiceHolder
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
+import io.github.hohojia886.pixeltweaks.core.ipc.ProcessHealthReport
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthSnapshot
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -156,5 +160,41 @@ class SettingsViewModelTest {
         viewModel.onEvent(SettingsEvent.OnPause)
         assertFalse(viewModel.isForeground)
         assertFalse(viewModel.isBatteryPollingRunningForTest)
+    }
+
+    @Test
+    fun testHookHealthReportsIsolationAndRefreshBehavior() {
+        val shadowApp = shadowOf(context as Application)
+        shadowApp.clearBroadcastIntents()
+        val initialUiState = viewModel.uiState.value
+
+        viewModel.onEvent(SettingsEvent.OnResume)
+        val resumeRequests = shadowApp.broadcastIntents.filter { it.action == IpcContract.ACTION_REQUEST_HEALTH_REPORT }
+        assertEquals(IpcContract.TARGET_BROADCAST_PACKAGES.size, resumeRequests.size)
+
+        val report = ProcessHealthReport(
+            processName = IpcContract.SYSTEMUI_PACKAGE,
+            reportedAtMillis = 1000L,
+            snapshots = listOf(FeatureHealthSnapshot("QsBrightness", 5, 5L, true, "boom")),
+        )
+        viewModel.onEvent(SettingsEvent.ReceiveHealthReport(report))
+        assertEquals(mapOf(IpcContract.SYSTEMUI_PACKAGE to report), viewModel.hookHealthReports.value)
+        assertEquals(initialUiState, viewModel.uiState.value)
+
+        shadowApp.clearBroadcastIntents()
+        viewModel.onEvent(SettingsEvent.RequestHealthReports(clearExisting = false))
+        assertEquals(1, viewModel.hookHealthReports.value.size)
+        assertEquals(
+            IpcContract.TARGET_BROADCAST_PACKAGES.size,
+            shadowApp.broadcastIntents.count { it.action == IpcContract.ACTION_REQUEST_HEALTH_REPORT },
+        )
+
+        shadowApp.clearBroadcastIntents()
+        viewModel.onEvent(SettingsEvent.RequestHealthReports(clearExisting = true))
+        assertTrue(viewModel.hookHealthReports.value.isEmpty())
+        assertEquals(
+            IpcContract.TARGET_BROADCAST_PACKAGES.size,
+            shadowApp.broadcastIntents.count { it.action == IpcContract.ACTION_REQUEST_HEALTH_REPORT },
+        )
     }
 }

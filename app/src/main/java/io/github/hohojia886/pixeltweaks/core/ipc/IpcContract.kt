@@ -26,6 +26,8 @@ object IpcContract {
     const val ACTION_SETTING_CHANGED = "io.github.hohojia886.pixeltweaks.SETTING_CHANGED"
     const val ACTION_SETTINGS_SYNC = "io.github.hohojia886.pixeltweaks.SETTINGS_SYNC"
     const val ACTION_REQUEST_SLEEP = "io.github.hohojia886.pixeltweaks.REQUEST_SLEEP"
+    const val ACTION_REQUEST_HEALTH_REPORT = "io.github.hohojia886.pixeltweaks.REQUEST_HEALTH_REPORT"
+    const val ACTION_HEALTH_REPORT = "io.github.hohojia886.pixeltweaks.HEALTH_REPORT"
 
     const val SYSTEMUI_PACKAGE = "com.android.systemui"
     val LAUNCHER_PACKAGES = setOf(
@@ -46,6 +48,7 @@ object IpcContract {
     private const val TAG = "Ipc"
 
     @Volatile private var cachedModulePkgAppId = -1
+    @Volatile internal var senderUidResolverForTest: ((BroadcastReceiver) -> Int)? = null
 
     /**
      * Verifies whether [packageName] is installed as a system or updated-system package.
@@ -77,6 +80,8 @@ object IpcContract {
      * @return Sender UID integer (`>= 0`), or -1 if identity sharing was absent or lookup failed.
      */
     fun resolveSenderUid(receiver: BroadcastReceiver): Int {
+        senderUidResolverForTest?.let { return it(receiver) }
+
         // 1. Public Android 14+ sentFromUid property
         runCatching {
             val uid = receiver.sentFromUid
@@ -174,11 +179,15 @@ object IpcContract {
         context: Context,
         moduleUid: Int,
         onVerifiedBroadcast: (intent: Intent) -> Unit,
+        onHealthReportRequested: ((senderUid: Int) -> Unit)? = null,
     ): Boolean {
         return runCatching {
             val filter = IntentFilter().apply {
                 addAction(ACTION_SETTING_CHANGED)
                 addAction(ACTION_SETTINGS_SYNC)
+                if (onHealthReportRequested != null) {
+                    addAction(ACTION_REQUEST_HEALTH_REPORT)
+                }
             }
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
@@ -189,7 +198,11 @@ object IpcContract {
                     Logger.d(TAG, "Sync", "Broadcast action=${intent.action}, senderUid=$senderUid (AppId=$senderAppId), trusted=$isTrusted")
 
                     if (isTrusted) {
-                        onVerifiedBroadcast(intent)
+                        if (intent.action == ACTION_REQUEST_HEALTH_REPORT) {
+                            onHealthReportRequested?.invoke(senderUid)
+                        } else {
+                            onVerifiedBroadcast(intent)
+                        }
                     } else {
                         Logger.e(TAG, "Blocked", "Unauthorized broadcast from UID=$senderUid (AppId=$senderAppId)")
                     }
@@ -201,6 +214,35 @@ object IpcContract {
         }.onFailure { e ->
             Logger.e(TAG, "Error", "Failed to register secure IPC receiver", e)
         }.getOrDefault(false)
+    }
+
+    /**
+     * Registers a receiver on the caller's [context] (not `applicationContext`) for hook health
+     * reports so Activities can unregister the exact same context in `onDestroy`.
+     */
+    fun registerHealthReportReceiver(
+        context: Context,
+        onReport: (ProcessHealthReport) -> Unit,
+    ): BroadcastReceiver? {
+        return runCatching {
+            val filter = IntentFilter(ACTION_HEALTH_REPORT)
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) {
+                    val senderUid = resolveSenderUid(this)
+                    val senderAppId = if (senderUid >= 0) senderUid % 100000 else -1
+                    val isTrusted = isSenderTrusted(ctx, senderUid, moduleUid = -1, allowLaunchers = true)
+                    if (isTrusted) {
+                        HookHealthReport.readFromIntent(intent)?.let(onReport)
+                    } else {
+                        Logger.e(TAG, "Blocked", "Unauthorized health report from UID=$senderUid (AppId=$senderAppId)")
+                    }
+                }
+            }
+            context.registerReceiver(receiver, filter, null, null, Context.RECEIVER_EXPORTED)
+            receiver
+        }.onFailure { e ->
+            Logger.e(TAG, "Error", "Failed to register health report receiver", e)
+        }.getOrNull()
     }
 
     /**
@@ -241,8 +283,9 @@ object IpcContract {
         }.getOrDefault(false)
     }
 
-    /** Clears cached module AppId for unit test isolation. */
+    /** Clears cached module AppId and test overrides for unit test isolation. */
     internal fun resetForTest() {
         cachedModulePkgAppId = -1
+        senderUidResolverForTest = null
     }
 }

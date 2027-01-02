@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Bundle
+import android.os.Process
+import android.os.UserHandle
 import androidx.core.net.toUri
 import io.github.hohojia886.pixeltweaks.core.config.PrefValueType
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceDefaults
 import io.github.hohojia886.pixeltweaks.core.config.PreferenceKeys
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
+import io.github.hohojia886.pixeltweaks.core.xposed.FeatureHealthSnapshot
 
 /**
  * Dispatches explicit package-targeted configuration and action broadcasts to hooked processes.
@@ -165,6 +169,72 @@ object BroadcastSender {
             context.sendBroadcast(intent, null, IpcContract.makeBroadcastOptions())
         }.onFailure { e ->
             Logger.e(TAG, "Error", "Failed to broadcast ACTION_REQUEST_SLEEP to SystemUI", e)
+        }
+    }
+
+    /** Requests live hook health reports from every configured scope package. */
+    @SuppressLint("WrongConstant")
+    fun requestHealthReports(context: Context) {
+        val baseIntent = Intent(IpcContract.ACTION_REQUEST_HEALTH_REPORT).apply {
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND or FLAG_RECEIVER_INCLUDE_BACKGROUND)
+        }
+        val options = IpcContract.makeBroadcastOptions()
+        IpcContract.TARGET_BROADCAST_PACKAGES.forEach { targetPkg ->
+            val targeted = Intent(baseIntent).apply { setPackage(targetPkg) }
+            runCatching {
+                context.sendBroadcast(targeted, null, options)
+            }.onFailure { e ->
+                Logger.e(TAG, "Error", "Failed to broadcast ACTION_REQUEST_HEALTH_REPORT to $targetPkg", e)
+            }
+        }
+    }
+
+    /**
+     * Replies with this process's circuit breaker snapshots to the PixelTweaks app.
+     * Uses `sendBroadcastAsUser` inside `system_server` to avoid `ContextImpl`'s `Log.wtf` warning.
+     */
+    @SuppressLint("WrongConstant", "PrivateApi", "DiscouragedPrivateApi")
+    fun sendHealthReport(
+        context: Context,
+        processName: String,
+        snapshots: List<FeatureHealthSnapshot>,
+        targetUid: Int = -1,
+        reportedAtMillis: Long = System.currentTimeMillis(),
+    ) {
+        val intent = Intent(IpcContract.ACTION_HEALTH_REPORT).apply {
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND or FLAG_RECEIVER_INCLUDE_BACKGROUND)
+            setPackage(IpcContract.PACKAGE_NAME)
+        }
+        HookHealthReport.writeToIntent(intent, processName, snapshots, reportedAtMillis)
+        val options = IpcContract.makeBroadcastOptions()
+
+        runCatching {
+            val isSystemServer = Process.myUid() == Process.SYSTEM_UID || context.packageName == "android"
+            if (isSystemServer) {
+                val userHandle = if (targetUid >= 0) {
+                    UserHandle.getUserHandleForUid(targetUid)
+                } else {
+                    Process.myUserHandle()
+                }
+                val sentAsUser = runCatching {
+                    val method = Context::class.java.getMethod(
+                        "sendBroadcastAsUser",
+                        Intent::class.java,
+                        UserHandle::class.java,
+                        String::class.java,
+                        Bundle::class.java,
+                    )
+                    method.invoke(context, intent, userHandle, null, options)
+                    true
+                }.getOrDefault(false)
+                if (!sentAsUser) {
+                    context.sendBroadcast(intent, null, options)
+                }
+            } else {
+                context.sendBroadcast(intent, null, options)
+            }
+        }.onFailure { e ->
+            Logger.e(TAG, "Error", "Failed to broadcast ACTION_HEALTH_REPORT from $processName", e)
         }
     }
 }

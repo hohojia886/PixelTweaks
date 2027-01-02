@@ -1,3 +1,13 @@
+### v1.4.9
+- 🩺 **Hook Health / Circuit Diagnostics (`PIX-008`)**:
+  - Added bounded single-line `lastError` summaries (max `160` chars, newline-sanitized) to `FeatureHealthSnapshot` in `FeatureHealthGuard` while keeping `isTripped`/`recordSuccess()` hot paths allocation-free.
+  - Added `HookHealthReport` primitive-array `Intent` codec (clamped lengths, capped at `64` snapshots) and on-demand pull IPC (`ACTION_REQUEST_HEALTH_REPORT` / `ACTION_HEALTH_REPORT`) in `IpcContract`, `BroadcastSender`, and `ProcessRuntime`, using reflective `sendBroadcastAsUser` inside `system_server` to avoid `ContextImpl`'s `Log.wtf` warning.
+  - Enforced strict trust verification on both ends (request handler requires `allowLaunchers = false`; app report receiver uses `allowLaunchers = true` with `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP` verification and registers/unregisters directly on `SettingsActivity`).
+  - Added **Hook Health** row and scrollable Material 3 detail dialog under **Others** (visible in both Debug and Release builds), isolated in a dedicated `SettingsViewModel.hookHealthReports` `StateFlow` so incoming reports never trigger full-screen recomposition.
+- 🌐 **Localization & Tests**:
+  - Added 9 localized Hook Health string resources across all 19 `res/values*/strings.xml` locales.
+  - Added `HookHealthReportTest` and expanded `FeatureHealthGuardTest`, `BroadcastSenderTest`, and `SettingsViewModelTest` (`38` suites / `188` passing tests).
+
 ### v1.4.8
 - 🛡️ **Security & IPC Hardening**:
   - Verified `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP` package checks across `IpcContract` and `RemotePrefProvider`, split sender/read trust roles (excluding launchers from settings receivers and stripping `expected_pass_len` outside module/verified SystemUI, restricting external writes to `expected_pass_len` from verified SystemUI/root/system), and fixed root UID `0` handling.

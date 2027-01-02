@@ -15,6 +15,7 @@ import io.github.hohojia886.pixeltweaks.app.presentation.SettingsEvent
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsViewModel
 import io.github.hohojia886.pixeltweaks.app.ui.components.SettingsScreen
 import io.github.hohojia886.pixeltweaks.app.ui.theme.PixelTweaksTheme
+import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
 
 /**
@@ -28,6 +29,8 @@ class SettingsActivity : AppCompatActivity() {
     private val viewModel: SettingsViewModel by viewModels {
         SettingsViewModel.factory(applicationContext)
     }
+
+    private var healthReportReceiver: BroadcastReceiver? = null
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -48,6 +51,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         // System screen power broadcasts require RECEIVER_EXPORTED on Android 14+.
         registerReceiver(screenStateReceiver, filter, Context.RECEIVER_EXPORTED)
+        healthReportReceiver = IpcContract.registerHealthReportReceiver(this) { report ->
+            viewModel.onEvent(SettingsEvent.ReceiveHealthReport(report))
+        }
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
@@ -55,6 +61,7 @@ class SettingsActivity : AppCompatActivity() {
                 SettingsScreen(
                     uiState = uiState,
                     batteryDataFlow = viewModel.batteryData,
+                    hookHealthReportsFlow = viewModel.hookHealthReports,
                     onEvent = viewModel::onEvent,
                 )
             }
@@ -75,6 +82,12 @@ class SettingsActivity : AppCompatActivity() {
         super.onDestroy()
         runCatching { unregisterReceiver(screenStateReceiver) }.onFailure { e ->
             Logger.d("Hook", "Probe", "Screen state receiver already unregistered: ${e.message}")
+        }
+        healthReportReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }.onFailure { e ->
+                Logger.d("Hook", "Probe", "Health report receiver already unregistered: ${e.message}")
+            }
+            healthReportReceiver = null
         }
     }
 }

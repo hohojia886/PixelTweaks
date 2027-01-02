@@ -9,8 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "1.4.8"
-val appVersionCode = 35
+val appVersionName = "1.4.9"
+val appVersionCode = 36
 
 val localProperties = Properties().apply {
     val localPropertiesFile = rootProject.file("local.properties")

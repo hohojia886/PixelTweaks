@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook-status</string>
+    <string name="hook_health_no_reports">Inga aktiva hook-rapporter ännu</string>
+    <string name="hook_health_healthy_summary">Allt fungerar (%1$d hooks i %2$d processer)</string>
+    <string name="hook_health_tripped_summary">%1$d avbrutna / %2$d friska (%3$d processer)</string>
+    <string name="hook_health_empty_detail">Inga krokade processer har svarat ännu. Kontrollera att PixelTweaks är aktiverat i din Xposed-hanterare och starta om efter installation eller uppdatering.</string>
+    <string name="hook_health_status_ok">OK</string>
+    <string name="hook_health_status_ok_errors">OK (%1$d fel)</string>
+    <string name="hook_health_status_tripped">Avbruten (%1$d fel)</string>
+    <string name="hook_health_refresh">Uppdatera</string>
 </resources>

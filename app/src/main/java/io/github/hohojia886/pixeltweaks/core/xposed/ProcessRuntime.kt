@@ -4,6 +4,7 @@ package io.github.hohojia886.pixeltweaks.core.xposed
 
 import android.app.Application
 import android.content.Context
+import io.github.hohojia886.pixeltweaks.core.ipc.BroadcastSender
 import io.github.hohojia886.pixeltweaks.core.ipc.IpcContract
 import io.github.hohojia886.pixeltweaks.core.ipc.ModuleSettings
 import io.github.hohojia886.pixeltweaks.core.logging.Logger
@@ -286,9 +287,24 @@ object ProcessRuntime {
         synchronized(bindLock) {
             if (contextBound.get()) return
 
-            val receiverRegistered = IpcContract.registerSecureReceiver(appCtx, moduleUid) { intent ->
-                ModuleSettings.applyBroadcast(intent)
+            val healthHandler: ((Int) -> Unit)? = if (isDeReconciliationEligible(appCtx.packageName)) {
+                { senderUid ->
+                    BroadcastSender.sendHealthReport(
+                        context = appCtx,
+                        processName = appCtx.packageName,
+                        snapshots = FeatureHealthGuard.snapshots(),
+                        targetUid = senderUid,
+                    )
+                }
+            } else {
+                null
             }
+            val receiverRegistered = IpcContract.registerSecureReceiver(
+                context = appCtx,
+                moduleUid = moduleUid,
+                onVerifiedBroadcast = { intent -> ModuleSettings.applyBroadcast(intent) },
+                onHealthReportRequested = healthHandler,
+            )
             if (!receiverRegistered) {
                 // Retry on subsequent lifecycle anchor (e.g., if Context wasn't fully attached yet)
                 Logger.d(TAG, "Init", "Deferred context binding; receiver registration failed for ${appCtx.packageName}")

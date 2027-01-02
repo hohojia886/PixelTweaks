@@ -132,4 +132,14 @@
     <string name="battery_aafv_format">%1$d mV</string>
     <string name="battery_first_usage_age_format">%1$s (%2$s)</string>
     <string name="battery_unknown">N/A</string>
+
+    <string name="hook_health_title">Hook 상태</string>
+    <string name="hook_health_no_reports">아직 활성 Hook 보고서가 없습니다</string>
+    <string name="hook_health_healthy_summary">모두 정상 (%2$d개 프로세스, Hook %1$d개)</string>
+    <string name="hook_health_tripped_summary">차단 %1$d개 / 정상 %2$d개 (%3$d개 프로세스)</string>
+    <string name="hook_health_empty_detail">아직 후킹된 프로세스에서 응답이 없습니다. Xposed 관리자에서 PixelTweaks가 활성화되어 있는지 확인하고 설치 또는 업데이트 후 재부팅하세요.</string>
+    <string name="hook_health_status_ok">정상</string>
+    <string name="hook_health_status_ok_errors">정상 (오류 %1$d건)</string>
+    <string name="hook_health_status_tripped">차단됨 (오류 %1$d건)</string>
+    <string name="hook_health_refresh">새로고침</string>
 </resources>

@@ -28,6 +28,7 @@ import io.github.hohojia886.pixeltweaks.BuildConfig
 import io.github.hohojia886.pixeltweaks.R
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsEvent
 import io.github.hohojia886.pixeltweaks.app.presentation.SettingsUiState
+import io.github.hohojia886.pixeltweaks.core.ipc.ProcessHealthReport
 import io.github.hohojia886.pixeltweaks.core.ui.BatteryData
 import io.github.hohojia886.pixeltweaks.core.ui.DensityUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 fun SettingsScreen(
     uiState: SettingsUiState,
     batteryDataFlow: StateFlow<BatteryData> = remember { MutableStateFlow(BatteryData()) },
+    hookHealthReportsFlow: StateFlow<Map<String, ProcessHealthReport>> = remember { MutableStateFlow(emptyMap()) },
     onEvent: (SettingsEvent) -> Unit,
 ) {
     val context = LocalContext.current
@@ -278,6 +280,8 @@ fun SettingsScreen(
             OthersCard(
                 currentLanguageTag = uiState.currentLanguageTag,
                 onLanguageSelected = { tag -> onEvent(SettingsEvent.ChangeLanguage(tag)) },
+                hookHealthReportsFlow = hookHealthReportsFlow,
+                onRefreshHookHealth = { clear -> onEvent(SettingsEvent.RequestHealthReports(clearExisting = clear)) },
             )
 
             Spacer(modifier = Modifier.height(32.dp))
