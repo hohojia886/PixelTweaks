@@ -2,10 +2,11 @@
 - 🛡️ **安全性與 IPC 權限強化**：
   - 於 `IpcContract` 與 `RemotePrefProvider` 全面強制驗證 `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP`，切分呼叫者信任角色（設定廣播排除 Launcher、`get` 在模組與已驗證 SystemUI 外過濾 `expected_pass_len`、外部寫入僅限已驗證 SystemUI/root/system 的 `expected_pass_len`），並修正 root UID `0` 遭誤擋問題。
   - 將 `BootReceiver` 改為 `android:exported="false"`，並以 `Settings.Global.BOOT_COUNT` 實作每次開機僅重置一次，避免延遲送達的 `ACTION_BOOT_COMPLETED` 在安裝途中誤清進行中的安全繞過開關。
-  - 強化 `EasyUnlockHook`：新增錯誤 PIN 後自動確認暫停防護（`autoConfirmSuspended` 避免改密碼鎖死）、限定主使用者（`userId == 0`）、學習勾點補齊 `isEnabled` 門檻，以及排隊延遲儲存並於 Context 就緒時寫入。
+  - 強化 `EasyUnlockHook`：於錯誤 PIN 重試期間維持 `getPinLength()` / `isAutoPinConfirmEnabled()` 偽裝一致（防止 Compose Bouncer 每按一鍵即自動送出 1 位數驗證，改交由 AOSP 原生 lockout 顯示 Enter 鍵）、限定主使用者（`userId == 0`）、學習勾點補齊 `isEnabled` 門檻，以及排隊延遲儲存並於 Context 就緒時寫入。
   - 強化 `PackageManagerHook`：雙開關切換時保留既有活躍時間戳、強制處理 `-1L` 逾期標記、將 `lastInstallSessionTime` 嚴格限縮並於會話結束時清理，並在 suspend Hook 數量為 `0` 時採 fail-closed 返回。
 - 🎨 **Compose、快捷設定與 SystemUI 穩定性修復**：
-  - 修正 `QsBrightnessHook` 中 `WeakHashMap` value→key 強引用循環與即時切換重複包裝問題，補齊熱路徑反射／資源快取並以 `createLambdaProxy` 收斂代理建立。
+  - 修正 `QsBrightnessHook` 中 `WeakHashMap` value→key 強引用循環與即時切換重複包裝問題，新增關閉時還原原始 slot（`slotOrigins` / `unwrapSlot`）、外層版面與代理 `composeBridge` 觀察、平衡 Compose replace group（`GROUP_QQS_BRIGHTNESS`、`GROUP_QS_SHARED_ON`/`OFF`）、`onContextReady` 同步、熱路徑反射／資源快取，並以 `createLambdaProxy` 收斂代理建立。
+  - 為 `OngoingNotificationPinHook` 新增獨立熔斷器（`OngoingNotificationPin-Refresh`）保護的 `DismissibilityCoordinator` / `NotifPipeline` / `ShadeListBuilder` 即時刷新，切換開關時無須等待新通知即可立即更新 SystemUI 快取的通知可滑除狀態。
   - 消除 `AutoBrightnessToggleView` 每幀 Binder IPC 與動畫重啟動風暴（`androidViewUpdateSlot` 改為空操作、提升 `PathInterpolator` 並於動畫結束時清空 `animator`）。
   - 修復 `ComposeRecompositionBridge` 鎖順序死鎖風險（於鎖內快照後在鎖外呼叫 `invalidate()`）並改採不可變物件原子發佈反射句柄。
   - 將 `HideVpnIconHook` 精簡為 Android 17 原生 Compose 架構（`SystemStatusIconsViewModelImpl` + `VpnIconViewModel`）並快取 slot extractor，移除過時 Pre-Compose View/Controller 勾點與 Layer C 掃描。
@@ -23,7 +24,7 @@
   - 移除 `material-icons-extended` 與 `com.google.android.material:material`，改用精簡內建 `AppIcons`、`material-icons-core` 與 `Theme.AppCompat.DayNight.NoActionBar`（Release APK 縮減約 26% / 937 KiB）。
   - 刪除死碼與冗餘資源／依賴（`ViewHierarchyUtils`、未使用的 `Logger` 多載與非 lambda `inline`、退役的 `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` 鍵值、`SettingsEvent.RefreshBatteryInfo`、未使用的 XML 主題／圖檔／色彩與 `espresso-core`）。
   - 簡化 `.github/workflows/build.yml` 為快取 `~/.m2/repository/org/robolectric` 搭配 `-Drobolectric.dependency.repo.url`，移除寫死的 SDK 34 SHA-512 預抓腳本。
-  - 擴充單元測試至 `37` suites、`175` 項全數通過（新增 `IpcContractTest`、`StatusBarTintManagerTest`、`TabletModeDpiControllerTest`）。
+  - 擴充單元測試至 `37` suites、`179` 項全數通過（新增 `IpcContractTest`、`StatusBarTintManagerTest`、`TabletModeDpiControllerTest`）。
 
 ### v1.4.7
 - 📌 **禁止誤滑常駐通知（Pin Ongoing Notifications）**：

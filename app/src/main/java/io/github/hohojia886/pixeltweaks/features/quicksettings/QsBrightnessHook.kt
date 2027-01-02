@@ -78,6 +78,9 @@ object QsBrightnessHook : FeatureHook {
     private const val AUTO_BRIGHTNESS_TOGGLE_DP = 44f
     private const val AUTO_BRIGHTNESS_GAP_DP = 8f
     private const val GROUP_QS_AUTO_BRIGHTNESS = 0x5058544B // "PXTK"
+    private const val GROUP_QQS_BRIGHTNESS = 0x5058544C
+    private const val GROUP_QS_SHARED_ON = 0x5058544D
+    private const val GROUP_QS_SHARED_OFF = 0x5058544E
 
     private val WATCHED_KEYS = setOf(
         PreferenceKeys.ENABLE_QQS_BRIGHTNESS_SLIDER,
@@ -133,6 +136,7 @@ object QsBrightnessHook : FeatureHook {
     private val qqsTilesSlots = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val shadeQqsSlots = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val slotWrappers = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
+    private val slotOrigins = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val wrappedSlotInstances = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     private val paddedSliderModifiers = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
     private val sliderModifierOrigins = Collections.synchronizedMap(WeakHashMap<Any, WeakReference<Any>>())
@@ -172,6 +176,9 @@ object QsBrightnessHook : FeatureHook {
         resolveComposeApis(ctx.classLoader)
 
         ctx.settings.observe(WATCHED_KEYS) {
+            handleSettingsUpdate(ctx.settings)
+        }
+        ctx.runtime.onContextReady {
             handleSettingsUpdate(ctx.settings)
         }
 
@@ -268,7 +275,21 @@ object QsBrightnessHook : FeatureHook {
         qqsTilesSlots.clear()
         shadeQqsSlots.clear()
         slotWrappers.clear()
+        slotOrigins.clear()
         wrappedSlotInstances.clear()
+    }
+
+    /** Restores the original unwrapped Compose slot corresponding to [slot], if wrapped. */
+    internal fun unwrapSlot(slot: Any): Any = slotOrigins[slot]?.get() ?: slot
+
+    /**
+     * Returns whether the QQS brightness slider should be shown for the given layout invocation
+     * based on toggle state, split-shade flag, and the `mediaInRow` Boolean argument.
+     */
+    internal fun shouldShowQqsBrightness(args: List<Any?>, splitShade: Boolean = false): Boolean {
+        if (!isQqsBrightnessEnabled || splitShade) return false
+        val mediaInRow = args.firstOrNull { it is Boolean } as? Boolean ?: return false
+        return !mediaInRow
     }
 
     /**
@@ -276,9 +297,7 @@ object QsBrightnessHook : FeatureHook {
      * injected brightness slider based on toggle state, split-shade media flag, and wrap identity.
      */
     internal fun shouldInjectQqsLayout(args: List<Any?>, splitShade: Boolean = false): Boolean {
-        if (!isQqsBrightnessEnabled || splitShade) return false
-        val mediaInRow = args.firstOrNull { it is Boolean } as? Boolean ?: return false
-        if (mediaInRow) return false
+        if (!shouldShowQqsBrightness(args, splitShade)) return false
         val firstSlot = args.getOrNull(0) ?: return false
         return !isWrappedSlot(firstSlot)
     }
@@ -299,12 +318,19 @@ object QsBrightnessHook : FeatureHook {
         cache[original]?.get()?.let { return it }
         val fn2 = function2Class ?: return null
         val proxy = createFunction2Proxy(fn2, tag) { composer, changed ->
-            if (isQqsBrightnessEnabled) {
-                composeBrightness(composer)
+            composeBridge.observe(listOf(composer))
+            startGroup(composer, GROUP_QQS_BRIGHTNESS)
+            try {
+                if (isQqsBrightnessEnabled) {
+                    composeBrightness(composer)
+                }
+            } finally {
+                endGroup(composer)
             }
             invokeComposableSlot(original, composer, changed)
         }
         cache[original] = WeakReference(proxy)
+        slotOrigins[proxy] = WeakReference(original)
         wrappedSlotInstances.add(proxy)
         return proxy
     }
@@ -387,6 +413,7 @@ object QsBrightnessHook : FeatureHook {
         }.forEach { method ->
             module.safeDeoptimize(method, TAG)
             module.hookBeforeGuarded(method, health) { chain ->
+                composeBridge.observe(chain.args)
                 chain.thisObject?.let { qsFragmentRef = WeakReference(it) }
                 val scope = chain.args.getOrNull(0)
                 if (scope != null && isContentScope(scope)) {
@@ -403,8 +430,16 @@ object QsBrightnessHook : FeatureHook {
             module.safeDeoptimize(method, TAG)
             module.hookModifyArgsGuarded(method, health) { chain ->
                 composeBridge.observe(chain.args)
-                if (!isQqsBrightnessEnabled || chain.args.size < 2) return@hookModifyArgsGuarded null
+                if (chain.args.size < 2) return@hookModifyArgsGuarded null
                 val brightness = chain.args[0] ?: return@hookModifyArgsGuarded null
+                if (!isQqsBrightnessEnabled) {
+                    val unwrapped = unwrapSlot(brightness)
+                    return@hookModifyArgsGuarded if (unwrapped !== brightness) {
+                        chain.args.toTypedArray().apply { this[0] = unwrapped }
+                    } else {
+                        null
+                    }
+                }
                 if (isWrappedSlot(brightness)) return@hookModifyArgsGuarded null
                 val sharedSlot = getOrCreateSharedQsBrightnessSlot(brightness) ?: return@hookModifyArgsGuarded null
                 val fitted = fitSlot(method.parameterTypes[0], sharedSlot) ?: return@hookModifyArgsGuarded null
@@ -416,8 +451,16 @@ object QsBrightnessHook : FeatureHook {
             module.safeDeoptimize(method, TAG)
             module.hookModifyArgsGuarded(method, health) { chain ->
                 composeBridge.observe(chain.args)
-                if (!shouldInjectQqsLayout(chain.args, splitShade = false)) return@hookModifyArgsGuarded null
-                val tiles = chain.args[0] ?: return@hookModifyArgsGuarded null
+                val tiles = chain.args.getOrNull(0) ?: return@hookModifyArgsGuarded null
+                if (!shouldShowQqsBrightness(chain.args, splitShade = false)) {
+                    val unwrapped = unwrapSlot(tiles)
+                    return@hookModifyArgsGuarded if (unwrapped !== tiles) {
+                        chain.args.toTypedArray().apply { this[0] = unwrapped }
+                    } else {
+                        null
+                    }
+                }
+                if (isWrappedSlot(tiles)) return@hookModifyArgsGuarded null
                 val wrapped = getOrCreatePrependedSlot(qqsTilesSlots, tiles, "PXTKQqsTiles") { composer ->
                     composeQqsBrightness(composer)
                 } ?: return@hookModifyArgsGuarded null
@@ -440,6 +483,7 @@ object QsBrightnessHook : FeatureHook {
         shadeSceneClass.declaredMethods.filter { it.name == "SingleShade" }.forEach { method ->
             module.safeDeoptimize(method, TAG)
             module.hookBeforeGuarded(method, health) { chain ->
+                composeBridge.observe(chain.args)
                 chain.args.forEach { arg ->
                     if (arg == null) return@forEach
                     if (arg.javaClass.name == SHADE_VIEWMODEL_CLASS) {
@@ -456,10 +500,16 @@ object QsBrightnessHook : FeatureHook {
             module.safeDeoptimize(method, TAG)
             module.hookModifyArgsGuarded(method, health) { chain ->
                 composeBridge.observe(chain.args)
-                if (!shouldInjectQqsLayout(chain.args, splitShade = isSplitShade())) {
-                    return@hookModifyArgsGuarded null
+                val qqs = chain.args.getOrNull(0) ?: return@hookModifyArgsGuarded null
+                if (!shouldShowQqsBrightness(chain.args, splitShade = isSplitShade())) {
+                    val unwrapped = unwrapSlot(qqs)
+                    return@hookModifyArgsGuarded if (unwrapped !== qqs) {
+                        chain.args.toTypedArray().apply { this[0] = unwrapped }
+                    } else {
+                        null
+                    }
                 }
-                val qqs = chain.args[0] ?: return@hookModifyArgsGuarded null
+                if (isWrappedSlot(qqs)) return@hookModifyArgsGuarded null
                 val wrapped = getOrCreatePrependedSlot(shadeQqsSlots, qqs, "PXTKShadeQqs") { composer ->
                     composeShadeBrightness(composer)
                 } ?: return@hookModifyArgsGuarded null
@@ -849,16 +899,28 @@ object QsBrightnessHook : FeatureHook {
         val fn2 = function2Class ?: return null
 
         val slot = createFunction2Proxy(fn2, "PXTKSharedBrightness") { composer, changed ->
+            composeBridge.observe(listOf(composer))
             val liveScope = qsScopeRef?.get()
             if (isQqsBrightnessEnabled && liveScope != null) {
-                composeElement(liveScope, key, composer) { innerComposer ->
-                    invokeComposableSlot(brightness, innerComposer, changed)
+                startGroup(composer, GROUP_QS_SHARED_ON)
+                try {
+                    composeElement(liveScope, key, composer) { innerComposer ->
+                        invokeComposableSlot(brightness, innerComposer, changed)
+                    }
+                } finally {
+                    endGroup(composer)
                 }
             } else {
-                invokeComposableSlot(brightness, composer, changed)
+                startGroup(composer, GROUP_QS_SHARED_OFF)
+                try {
+                    invokeComposableSlot(brightness, composer, changed)
+                } finally {
+                    endGroup(composer)
+                }
             }
         }
         qsBrightnessSlots[brightness] = WeakReference(slot)
+        slotOrigins[slot] = WeakReference(brightness)
         wrappedSlotInstances.add(slot)
         return slot
     }
@@ -981,6 +1043,7 @@ object QsBrightnessHook : FeatureHook {
             Logger.d(TAG, "Probe", "ComposableLambdaKt.composableLambdaInstance failed: ${e.message}")
         }.getOrNull() ?: return null
         slotWrappers[slot] = WeakReference(wrapper)
+        slotOrigins[wrapper] = WeakReference(unwrapSlot(slot))
         wrappedSlotInstances.add(wrapper)
         return wrapper
     }

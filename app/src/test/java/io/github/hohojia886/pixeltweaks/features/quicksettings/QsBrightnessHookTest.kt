@@ -373,4 +373,137 @@ class QsBrightnessHookTest {
         toggle.sync(animate = true)
         assertEquals(null, toggle.activeAnimatorForTest)
     }
+
+    @Suppress("unused")
+    private class FakeComposer {
+        val events = mutableListOf<String>()
+        var depth = 0
+
+        fun startReplaceGroup(key: Int) {
+            depth++
+            events.add("start:$key")
+        }
+
+        fun endReplaceGroup() {
+            depth--
+            assertTrue(depth >= 0, "endReplaceGroup called without matching startReplaceGroup")
+            events.add("end")
+        }
+    }
+
+    @Test
+    fun testUnwrapSlotRestoresOriginalForPrependedAndSharedSlots() {
+        val originalTiles = object : Function2<Any?, Any?, Unit> {
+            override fun invoke(p1: Any?, p2: Any?) = Unit
+        }
+        val brightness = object : Function2<Any?, Any?, Unit> {
+            override fun invoke(p1: Any?, p2: Any?) = Unit
+        }
+        val fakeScope = object {
+            @Suppress("unused")
+            fun Element(a: Any?, b: Any?, c: Any?, d: Any?, e: Any?) = Unit
+        }
+        QsBrightnessHook.setComposeHandlesForTest(
+            fn2 = Function2::class.java,
+            unit = Unit,
+            qsScope = fakeScope,
+            sharedKey = Any(),
+        )
+
+        assertSame(originalTiles, QsBrightnessHook.unwrapSlot(originalTiles))
+
+        QsBrightnessHook.isQqsBrightnessEnabled = true
+        assertTrue(QsBrightnessHook.shouldShowQqsBrightness(listOf(originalTiles, false)))
+        assertFalse(QsBrightnessHook.shouldShowQqsBrightness(listOf(originalTiles, true)))
+        assertFalse(QsBrightnessHook.shouldShowQqsBrightness(listOf(originalTiles, false), splitShade = true))
+
+        val cache = mutableMapOf<Any, WeakReference<Any>>()
+        val wrappedTiles = QsBrightnessHook.getOrCreatePrependedSlot(cache, originalTiles, "TestQqs") {}
+        val sharedBrightness = QsBrightnessHook.getOrCreateSharedQsBrightnessSlot(brightness)
+        assertNotNull(wrappedTiles)
+        assertNotNull(sharedBrightness)
+        assertSame(originalTiles, QsBrightnessHook.unwrapSlot(wrappedTiles))
+        assertSame(brightness, QsBrightnessHook.unwrapSlot(sharedBrightness))
+
+        QsBrightnessHook.isQqsBrightnessEnabled = false
+        assertFalse(QsBrightnessHook.shouldShowQqsBrightness(listOf(wrappedTiles, false)))
+        assertSame(originalTiles, QsBrightnessHook.unwrapSlot(wrappedTiles))
+        assertSame(brightness, QsBrightnessHook.unwrapSlot(sharedBrightness))
+    }
+
+    @Test
+    fun testPrependedAndSharedSlotsBalanceReplaceGroupsForOnAndOffStates() {
+        val order = mutableListOf<String>()
+        val originalTiles = object : Function2<Any?, Any?, Unit> {
+            override fun invoke(p1: Any?, p2: Any?) {
+                order.add("tiles")
+            }
+        }
+        val brightness = object : Function2<Any?, Any?, Unit> {
+            override fun invoke(p1: Any?, p2: Any?) {
+                order.add("brightness")
+            }
+        }
+        val fakeScope = object {
+            @Suppress("unused")
+            fun Element(a: Any?, b: Any?, c: Any?, d: Any?, e: Any?) {
+                order.add("element")
+            }
+        }
+        QsBrightnessHook.setComposeHandlesForTest(
+            fn2 = Function2::class.java,
+            unit = Unit,
+            qsScope = fakeScope,
+            sharedKey = Any(),
+        )
+
+        val composer = FakeComposer()
+        val cache = mutableMapOf<Any, WeakReference<Any>>()
+        val wrappedTiles = QsBrightnessHook.getOrCreatePrependedSlot(cache, originalTiles, "TestQqs") {
+            order.add("qqs_brightness")
+        }!!
+        val wrappedInvoke = wrappedTiles.javaClass.methods.first { it.name == "invoke" && it.parameterCount == 2 }
+
+        QsBrightnessHook.isQqsBrightnessEnabled = true
+        wrappedInvoke.invoke(wrappedTiles, composer, 0)
+        assertEquals(0, composer.depth)
+        assertEquals(2, composer.events.size)
+        assertTrue(composer.events[0].startsWith("start:"))
+        assertEquals("end", composer.events[1])
+        assertEquals(listOf("qqs_brightness", "tiles"), order)
+
+        order.clear()
+        composer.events.clear()
+        QsBrightnessHook.isQqsBrightnessEnabled = false
+        wrappedInvoke.invoke(wrappedTiles, composer, 0)
+        assertEquals(0, composer.depth)
+        assertEquals(2, composer.events.size)
+        assertTrue(composer.events[0].startsWith("start:"))
+        assertEquals("end", composer.events[1])
+        assertEquals(listOf("tiles"), order)
+
+        val shared = QsBrightnessHook.getOrCreateSharedQsBrightnessSlot(brightness)!!
+        val sharedInvoke = shared.javaClass.methods.first { it.name == "invoke" && it.parameterCount == 2 }
+
+        order.clear()
+        composer.events.clear()
+        QsBrightnessHook.isQqsBrightnessEnabled = true
+        sharedInvoke.invoke(shared, composer, 0)
+        val onStart = composer.events.first()
+        assertEquals(0, composer.depth)
+        assertEquals(2, composer.events.size)
+        assertEquals("end", composer.events[1])
+        assertEquals(listOf("element"), order)
+
+        order.clear()
+        composer.events.clear()
+        QsBrightnessHook.isQqsBrightnessEnabled = false
+        sharedInvoke.invoke(shared, composer, 0)
+        val offStart = composer.events.first()
+        assertEquals(0, composer.depth)
+        assertEquals(2, composer.events.size)
+        assertEquals("end", composer.events[1])
+        assertNotSame(onStart, offStart)
+        assertEquals(listOf("brightness"), order)
+    }
 }

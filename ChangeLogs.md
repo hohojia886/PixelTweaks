@@ -2,10 +2,11 @@
 - 🛡️ **Security & IPC Hardening**:
   - Verified `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP` package checks across `IpcContract` and `RemotePrefProvider`, split sender/read trust roles (excluding launchers from settings receivers and stripping `expected_pass_len` outside module/verified SystemUI, restricting external writes to `expected_pass_len` from verified SystemUI/root/system), and fixed root UID `0` handling.
   - Set `BootReceiver` to `android:exported="false"` and switched post-boot security bypass resets to `Settings.Global.BOOT_COUNT` once-per-boot tracking so delayed `ACTION_BOOT_COMPLETED` deliveries cannot wipe active bypasses mid-install.
-  - Hardened `EasyUnlockHook` with wrong-PIN auto-confirm lockout suspension (`autoConfirmSuspended`), primary-user (`userId == 0`) scoping, `isEnabled` gating on learning hooks, and queued deferred saves flushed on context bind.
+  - Hardened `EasyUnlockHook` with consistent `getPinLength()`/`isAutoPinConfirmEnabled()` spoofing across wrong-PIN retries (preventing Compose Bouncer per-keypress 1-digit submission while relying on AOSP's native lockout Enter fallback), primary-user (`userId == 0`) scoping, `isEnabled` gating on learning hooks, and queued deferred saves flushed on context bind.
   - Hardened `PackageManagerHook` with active timestamp preservation on dual-toggle updates, `-1L` expired sentinel enforcement, session-scoped `lastInstallSessionTime` cleanup, and fail-closed suspend-hook guarding.
 - 🎨 **Compose, Quick Settings & SystemUI Stability**:
-  - Eliminated `WeakHashMap` strong value→key retention cycles and live-toggle double-wrapping in `QsBrightnessHook`, cached hot-path Compose reflection/resource lookups, and consolidated lambda proxy creation via `createLambdaProxy`.
+  - Eliminated `WeakHashMap` strong value→key retention cycles and live-toggle double-wrapping in `QsBrightnessHook`, added live-toggle OFF slot unwrapping (`slotOrigins` / `unwrapSlot`), Compose observation across outer layout composables and wrapped proxies, balanced Compose replace groups (`GROUP_QQS_BRIGHTNESS`, `GROUP_QS_SHARED_ON`/`OFF`), `onContextReady` sync, hot-path Compose reflection/resource caches, and consolidated lambda proxy creation via `createLambdaProxy`.
+  - Added live `DismissibilityCoordinator` / `NotifPipeline` / `ShadeListBuilder` refresh to `OngoingNotificationPinHook` under an isolated `OngoingNotificationPin-Refresh` circuit so toggling ON/OFF immediately updates SystemUI's cached notification dismissibility without waiting for a new notification event.
   - Stopped per-frame `AutoBrightnessToggleView` Binder IPC and animator restarts by making `androidViewUpdateSlot` a no-op, hoisting `PathInterpolator`, and clearing finished animators.
   - Fixed `ComposeRecompositionBridge` lock-order deadlock (snapshotting live scopes before invoking `invalidate()` outside the lock) and published reflection handles atomically.
   - Streamlined `HideVpnIconHook` to Android 17 Compose-native hooks (`SystemStatusIconsViewModelImpl` + `VpnIconViewModel`) with cached slot extractors, removing obsolete pre-Compose View/Controller hooks and Layer C scans.
@@ -23,7 +24,7 @@
   - Replaced `material-icons-extended` and `com.google.android.material:material` with minimal in-repo `AppIcons`, `material-icons-core`, and `Theme.AppCompat.DayNight.NoActionBar` (shrinking the Release APK by ~26% / ~937 KiB).
   - Removed dead code and unused assets/dependencies (`ViewHierarchyUtils`, unused `Logger` overloads & eager `inline`, retired `EXTRA_BATTERY_*` / `IS_FIRST_UNLOCK_DONE` keys, `SettingsEvent.RefreshBatteryInfo`, unused XML themes/drawables/colors, and `espresso-core`).
   - Simplified `.github/workflows/build.yml` to cache `~/.m2/repository/org/robolectric` with `-Drobolectric.dependency.repo.url` instead of a hardcoded SDK 34 SHA-512 pre-fetch.
-  - Expanded unit test coverage to `175` passing tests across `37` suites (adding `IpcContractTest`, `StatusBarTintManagerTest`, and `TabletModeDpiControllerTest`).
+  - Expanded unit test coverage to `179` passing tests across `37` suites (adding `IpcContractTest`, `StatusBarTintManagerTest`, and `TabletModeDpiControllerTest`).
 
 ### v1.4.7
 - 📌 **Pin Ongoing Notifications**:

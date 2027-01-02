@@ -114,7 +114,7 @@ class EasyUnlockHookTest {
     }
 
     @Test
-    fun testWorkProfileAndSuspendedAutoConfirmReturnFalseAndRecoverOnSuccess() {
+    fun testWorkProfileExcludedAndWrongPinKeepsAutoConfirmConsistent() {
         EasyUnlockHook.isEnabled = true
         EasyUnlockHook.learnedPinLength = 6
         EasyUnlockHook.isBypassActive = true
@@ -124,13 +124,18 @@ class EasyUnlockHookTest {
         assertFalse(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(10)))
         assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(10)))
 
-        EasyUnlockHook.autoConfirmSuspended = true
-        assertFalse(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
-        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(0)))
-
-        EasyUnlockHook.commitLearnedLength(6, "TestSuccess")
-        assertFalse(EasyUnlockHook.autoConfirmSuspended)
+        // Failed PIN verification must not disable getPinLength() spoofing mid-bouncer
+        // while Compose Bouncer still caches isAutoConfirmEnabled = true.
+        assertFalse(EasyUnlockHook.isCredentialCheckSuccess(Any(), -1, false))
+        assertEquals(6, EasyUnlockHook.learnedPinLength)
         assertTrue(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
+        assertTrue(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(0)))
+
+        EasyUnlockHook.commitLearnedLength(4, "PostLockoutManualEntry")
+        assertEquals(4, EasyUnlockHook.learnedPinLength)
+        assertTrue(EasyUnlockHook.isFirstUnlockDone)
+        assertTrue(EasyUnlockHook.shouldSpoofAutoConfirm(listOf(0)))
+        assertFalse(EasyUnlockHook.shouldSpoofSixDigitPin(listOf(0)))
     }
 
     @Test

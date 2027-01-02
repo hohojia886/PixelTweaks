@@ -52,7 +52,6 @@ object EasyUnlockHook : FeatureHook {
 
     @Volatile internal var pendingCredentialLength = -1
     @Volatile internal var lastEnteredPinLength = -1
-    @Volatile internal var autoConfirmSuspended = false
     @Volatile internal var pendingLengthToSave = -1
     private val hookedCallbackClasses = ConcurrentHashMap.newKeySet<Class<*>>()
     private val persistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -91,16 +90,11 @@ object EasyUnlockHook : FeatureHook {
 
     /** Updates volatile fields directly from [settings]. Exposed for unit tests. */
     internal fun applySettingsSnapshot(settings: ModuleSettings) {
-        val prevEnabled = isEnabled
-        val prevLen = learnedPinLength
         isEnabled = settings.getBoolean(PreferenceKeys.ENABLE_EASY_UNLOCK)
         isBypassActive = settings.getBoolean(PreferenceKeys.ENABLE_EASY_UNLOCK_REBOOT)
         val len = settings.getInt(PreferenceKeys.EXPECTED_PASS_LEN)
         if (len > 0 && pendingLengthToSave !in 4..16) {
             learnedPinLength = len
-        }
-        if (prevEnabled != isEnabled || (len > 0 && len != prevLen)) {
-            autoConfirmSuspended = false
         }
     }
 
@@ -113,7 +107,6 @@ object EasyUnlockHook : FeatureHook {
         learnedPinLength = -1
         pendingCredentialLength = -1
         lastEnteredPinLength = -1
-        autoConfirmSuspended = false
         pendingLengthToSave = -1
         hookedCallbackClasses.clear()
     }
@@ -126,12 +119,12 @@ object EasyUnlockHook : FeatureHook {
 
     /** Returns `true` when Auto PIN Confirm spoofing is allowed for the given invocation [args]. */
     internal fun shouldSpoofAutoConfirm(args: List<Any?> = emptyList()): Boolean =
-        isEnabled && !autoConfirmSuspended && learnedPinLength > 0 &&
+        isEnabled && learnedPinLength > 0 &&
             (isBypassActive || isFirstUnlockDone) && isUserZeroOrUnspecified(args)
 
     /** Returns `true` if 6-digit PIN auto-confirm spoofing is allowed under Direct-Boot/first-unlock policy. */
     internal fun shouldSpoofSixDigitPin(args: List<Any?> = emptyList()): Boolean =
-        isEnabled && !autoConfirmSuspended && learnedPinLength == 6 &&
+        isEnabled && learnedPinLength == 6 &&
             (isBypassActive || isFirstUnlockDone) && isUserZeroOrUnspecified(args)
 
     /** Verifies whether a LockPatternUtils credential object represents a numeric PIN rather than pattern/password. */
@@ -226,7 +219,6 @@ object EasyUnlockHook : FeatureHook {
                             }
 
                             if (callbackArg != null && hookedCallbackClasses.add(callbackArg.javaClass)) {
-                                val targetPrimaryUser = isUserZeroOrUnspecified(chain.args)
                                 runCatching {
                                     callbackArg.javaClass.declaredMethods.filter {
                                         it.name == "onChecked" || it.name == "onEarlyMatched" || it.name == "onCredentialVerified"
@@ -239,9 +231,6 @@ object EasyUnlockHook : FeatureHook {
                                             else false
                                             if (matched && pendingCredentialLength > 0) {
                                                 commitLearnedLength(pendingCredentialLength, "LockPatternUtils Callback")
-                                            } else if (!matched && targetPrimaryUser) {
-                                                autoConfirmSuspended = true
-                                                Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed credential callback")
                                             }
                                             pendingCredentialLength = -1
                                             lastEnteredPinLength = -1
@@ -273,9 +262,6 @@ object EasyUnlockHook : FeatureHook {
                             if (isDefinitiveResponse) {
                                 if (isCredentialCheckSuccess(result, resCode, matched)) {
                                     commitLearnedLength(callCredLength, "LockPatternUtils Return")
-                                } else if (isUserZeroOrUnspecified(chain.args)) {
-                                    autoConfirmSuspended = true
-                                    Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed credential check")
                                 }
                                 pendingCredentialLength = -1
                                 lastEnteredPinLength = -1
@@ -344,9 +330,6 @@ object EasyUnlockHook : FeatureHook {
                                 if (lengthToSave > 0) {
                                     commitLearnedLength(lengthToSave, className)
                                 }
-                            } else if (isUserZeroOrUnspecified(chain.args)) {
-                                autoConfirmSuspended = true
-                                Logger.w(TAG, "Guard", "Suspended Auto PIN Confirm after failed Keyguard PIN check")
                             }
                             lastEnteredPinLength = -1
                             pendingCredentialLength = -1
@@ -394,7 +377,6 @@ object EasyUnlockHook : FeatureHook {
 
     internal fun commitLearnedLength(length: Int, source: String) {
         if (length !in 4..16) return
-        autoConfirmSuspended = false
         isFirstUnlockDone = true
         if (length != learnedPinLength) {
             learnedPinLength = length
